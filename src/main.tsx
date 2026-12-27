@@ -11,7 +11,7 @@ import {Requests,Order,Research,Privacy,Account} from './Study'
 const title='The Library of Alexandria'
 const source='https://github.com/American-Business-Capital-Group/Library-of-Alexandria'
 function Footer(){
- return <footer><span>{title} v1.00</span> · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved</footer>
+ return <footer><span>{title} v1.01</span> · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved</footer>
 }
 function Auth({enter,alert}:{enter:(d:Desk)=>void;alert:string}){
  const [newUser,toggle]=useState(false),[visible,show]=useState(false),[busy,lock]=useState(false),[err,report]=useState(alert),[privacy,notice]=useState(false)

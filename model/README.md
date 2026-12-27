@@ -1,4 +1,8 @@
-# Local Qwen3 in the Library
+# Local models for the Library
+
+[Prometheon](#prometheon) · [Search offline](#search-offline) · [Qwen3](#qwen3)
+
+## Qwen3
 
 The [Averruncus download](https://app.averruncus.ai/?view=library-of-alexandria#library-download) is a Windows x64 installer. Its [installation guide](https://app.averruncus.ai/library-assets/INSTALL.md) describes a one-time $19.99 purchase of the packaged application. Setup fetches Qwen3 8B through Ollama and installs separate offline reference collections. The Windows package recommends 16 GB of RAM and requires at least 90 GB of free disk space. Its full reference collection is separate from the 5.2 GB model.
 
@@ -84,3 +88,58 @@ Run the component checks from the project root.
 node --import tsx --test model/model.test.mjs
 python -m unittest discover -s model -p 'test_*.py'
 ```
+
+## Prometheon
+
+The two Prometheon models continue text. They may produce incorrect claims, quotations or references. Select a runtime in **Local AI** and choose **Check connection**. Preview the prompt, then choose **Continue text** to send it to the local service. No model, private manifest or tokenizer is bundled. The browser does not train a model, rent hardware or use a remote fallback.
+
+Both servers listen on loopback and accept the local app on port 4173. Use the project root as your working directory, Python 3.11 or newer and an isolated environment with current PyTorch and tokenizers. If you trust the deployed library, append `--allow-site` to the server command for that session to permit the exact origin `https://libraryofalexandria.si`. Your browser may request local network access. Exit with Control-C. Stop in the browser cancels waiting for a reply. Work already running on the device can finish.
+
+### Private 3B release
+
+The CPU service on port 11437 supports one approved release at a time. Keep model files, private manifests, optimizer state, credentials and signed links outside the repository and web server. Verify the manifest digest through a separate trusted channel. When a new checkpoint is approved, use a separate directory and a new manifest, restart the service and check the connection again. The page compares model identity before each submission. Its training count comes from release metadata. Tokenized source data alone cannot establish training progress.
+
+**Native checkpoint.** Use a trusted PyTorch checkpoint and the original tokenizer JSON. Keep the three files on a stable read-only volume. The service verifies the exact size and SHA-256 hashes before restricted, memory-mapped loading on CPU. The optimizer is never run. Leave enough memory for the model, context cache and system. Do not load artifacts from unknown sources.
+
+The private JSON manifest contains the following fields.
+
+| Field | Required value |
+| --- | --- |
+| `name`, `version` | `prometheon-3b` and a short unique release label |
+| `context`, `parameters`, `trained_tokens` | Native window, parameter count with tied embeddings counted once, and tokens seen by the trainer |
+| `completed_steps`, `checkpoint_bytes` | Number of completed steps and exact checkpoint length |
+| `configuration` | Object with positive integers `vocab`, `ctx`, `layers`, `d_model`, `heads` |
+| `checkpoint_sha256`, `tokenizer_sha256` | Independent hexadecimal digests of the two artifacts |
+
+The loader expects `model`, `config`, zero-based `step` and `tokens_seen` in the checkpoint. Confirm the trainer uses the architecture in [the native loader](prometheon_native.py), including pre-norm residual blocks, fused QKV order, learned positions, GELU, a tied output head and EOS at index zero. Compare reference output before production use. Tensor shapes alone cannot confirm the forward pass. Use the acknowledgement flag only after review.
+
+```sh
+python3 model/prometheon_serve.py --checkpoint "$CHECKPOINT" --tokenizer "$TOKENIZER" \
+  --manifest "$MANIFEST" --manifest-sha256 "$APPROVED_SHA256" --confirm-architecture
+```
+
+**Transformers export.** Alternatively supply an approved native Transformers 5 causal model with a supported architecture. Install transformers and safetensors. Put config.json, tokenizer.json and model.safetensors or indexed shards together. Replace the four checkpoint-specific manifest fields with `files`, an exact filename-to-SHA-256 mapping. Store this manifest outside the export. The config needs a `prometheon` object matching the manifest's `name`, `version` and `trained_tokens`. Remote code is disabled.
+
+```sh
+python3 model/prometheon_serve.py --base "$EXPORT" --manifest "$MANIFEST" --manifest-sha256 "$APPROVED_SHA256"
+```
+
+### Proof 001
+
+The [Proof 001 release](https://huggingface.co/Prometheon-SI/prometheon-proof-001) is a separate research model with 336,128,000 parameters and 1,199,996,928 training tokens. Its 24 layers use 16 attention heads, a 32,000-entry tokenizer and a 1,024-token context including the completion. Install safetensors for the weights-only release. Supply the genuine `proof-001-weights.safetensors` and `tokenizer.json` files. A Git LFS pointer will fail the size and hash checks. The server on port 11436 can also read the published original checkpoint using `--original-checkpoint`.
+
+```sh
+python3 model/proof_serve.py --base "$PROOF_DIRECTORY"
+```
+
+## Search offline
+
+For full texts you have permission to use, build a private SQLite FTS5 index without training. Each input is a gzipped JSON Lines file containing strings for `id`, `source`, `title`, `url`, `text` and `credit`. The index stores plaintext passages. Keep it private. Use a fresh output path. Search finds matching words. Prompt mode prepares numbered excerpts for manual review and pasting into Local AI.
+
+```sh
+python3 model/library_search.py build shelf.sqlite books.jsonl.gz papers.jsonl.gz
+python3 model/library_search.py search shelf.sqlite "renewable energy" --limit 5
+python3 model/library_search.py prompt shelf.sqlite "How is energy stored?"
+```
+
+Run `node --import tsx --test model/*.test.mjs` and `python3 -B -m unittest discover -s model -p 'test_*.py'` to test the connectors with synthetic fixtures. These tests do not verify a private model's accuracy.

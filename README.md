@@ -28,7 +28,7 @@ To provision one local administrator, **before opening registration** pipe one J
 - Choose a category and refine by provider, language, year range, author, subject, publisher, access or PDF availability. Results reflect source metadata, which can be incomplete or misclassified. The 24 opening recommendations are metadata records.
 - Open a provider page or an available PDF. Save a work and add notes or export citations from your shelf.
 - Search terms, filters and partial suggestions go to relevant catalog providers. These include [Open Library](https://openlibrary.org/), [Open Textbook Library](https://open.umn.edu/opentextbooks/), [OpenAlex](https://openalex.org/), [Crossref](https://www.crossref.org/) and [arXiv](https://arxiv.org/) records via scholarly indexes. Providers may rate-limit queries. The app reports incomplete results.
-- To ask questions, connect a local Qwen3 8B runtime on your computer. Only the passages, record details and notes you select are sent to your local model. Check generated citations against the original sources.
+- In Local AI, choose [Prometheon 3B or Proof 001](model/README.md#prometheon) to continue a passage, or Qwen3 8B to ask a question. Use **Check connection** to identify the selected local service. A model must be supplied separately. Only the passages, record details and notes you select are sent to your local model. Check generated citations against the original sources.
 
 ## Administration and privacy
 
@@ -42,4 +42,4 @@ For hosted builds see [the Worker instructions](extras/site/README.md). The opti
 
 The source code is available under the [MIT License](LICENSE). American Business Capital Group, Inc. retains its name, badge and brand rights. Replace branding when distributing an independent service. Fonts, model weights, linked publications and datasets retain their own licenses. The app includes no full-text archive, production records, administrator credentials or model weights.
 
-The Library of Alexandria v1.00 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved
+The Library of Alexandria v1.01 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved

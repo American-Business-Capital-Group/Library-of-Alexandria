@@ -3,6 +3,7 @@ import {Check, MessagesSquare, X, Send, Download, LogOut, CircleHelp, ShieldChec
 import {models,collections,type User,type Entry,type Work,type Quote} from './types'
 import {api} from './api'
 import {MODEL as m,askModel,checkModel,type Engine} from './model'
+import {complete,compose,identify,proofCard,type Family,type Release} from './prometheon'
 const err=(e:unknown)=>(e as Error).message
 const read=(f:HTMLFormElement)=>Object.fromEntries(new FormData(f)) as Record<string,string>
 const modelGuide='https://github.com/American-Business-Capital-Group/Library-of-Alexandria/tree/main/model'
@@ -85,6 +86,9 @@ export function Requests(){
  {cursor&&<button className="secondary" disabled={busy} onClick={()=>load(cursor)}>Load more</button>}</section>
 }
 export function Research({work,entries}:{work?:Work;entries:Entry[]}){
+ const [family,switchModel]=useState<Family|'qwen'>('core')
+ const [release,verified]=useState<Release>(),[checking,check]=useState(false)
+ const isQwen=family==='qwen', proof=family==='proof'
  const [engine,select]=useState<Engine>('ollama'),[connection,status]=useState(''),[answer,set]=useState(''),[question,ask]=useState(''),[pending,wait]=useState(false),[error,report]=useState('')
  const [ids,choose]=useState(work?[work.id]:[]),[excerpt,paste]=useState('')
  const controller=useRef<AbortController|null>(null)
@@ -93,32 +97,71 @@ export function Research({work,entries}:{work?:Work;entries:Entry[]}){
  const works=all.filter(w=>ids.includes(w.id))
  const context=works.map(w=>({title:w.title,text:[w.authors.join(', '),w.year,w.description,entries.find(e=>e.work.id===w.id)?.notes].filter(Boolean).join('\n')}))
  if(excerpt.trim())context.unshift({title:'Your excerpt',text:excerpt})
+ const preview=question.trim()?compose(question,context):''
+ function reset(){
+   set('');report('');status('');verified(undefined)
+ }
+ async function connect(){
+  reset();check(true)
+  const c=new AbortController();controller.current=c
+  try{
+   if(family==='qwen'){
+    status(({ready:'Connected',missing:'Model unavailable',offline:'Local service unreachable'})[await checkModel(c.signal,engine)])
+   }else{
+    const result=await identify(family,c.signal)
+    verified(result);status('Connected · '+result.version)
+   }
+  }catch(e){status(err(e))}finally{check(false)}
+ }
+ const connectionRow=<div><button type="button" className="secondary" disabled={pending||checking} onClick={connect}>{checking?'Checking…':'Check connection'}</button> <small role="status">{connection||'Connection not checked'}</small></div>
+ const details=release?[['Release',release.version],['Parameters',release.parameters.toLocaleString()],['Training tokens',release.trained_tokens.toLocaleString()],['Context',release.context.toLocaleString()+' tokens'],['SHA-256',release.digest.slice(0,16)+'…']]:
+   proof?[['Parameters','336,128,000'],['Training tokens','1,199,996,928'],['Context','1,024 tokens']]:[]
  async function run(e:FormEvent){
   e.preventDefault();wait(true);set('');report('')
   const c=new AbortController();controller.current=c
-  try{set(await askModel(question,context,c.signal,chunk=>set(old=>old+chunk),engine))}catch(e){report(c.signal.aborted?'Stopped.':err(e))}finally{wait(false)}
+  try{
+   if(family==='qwen')set(await askModel(question,context,c.signal,chunk=>set(old=>old+chunk),engine))
+   else if(release)set(await complete(family,release,preview,c.signal))
+   else throw new Error('Check the local connection first.')
+  }catch(e){
+   report(c.signal.aborted?'Stopped.':err(e))
+   if(!c.signal.aborted&&!isQwen){verified(undefined);status('Check connection again')}
+  }finally{wait(false)}
  }
  const info=[['Model',m.label+' · '+m.developer],['Architecture',m.architecture],['Parameters',m.parameters+' total · '+m.nonEmbedding+' non-embedding'],['Layers',m.layers+' · '+m.queryHeads+' query heads · '+m.keyValueHeads+' KV heads'],['Reported pretraining',m.trainingTokens+' tokens · '+m.languages+' languages and dialects'],['Tokenizer',m.tokenizer+' · '+m.vocabulary.toLocaleString()+' vocabulary entries'],['Context',m.context+' native tokens · '+m.extendedContext],['App settings',m.appContext.toLocaleString()+' context tokens · up to '+m.maxAnswer.toLocaleString()+' output tokens'],['Ollama download',m.size+' · '+m.format+' · '+m.quantization],['Base license',m.license]]
  return <section className="study">
  <span className="eyebrow">Research assistant</span><h1>Local AI</h1>
- <p>{m.use} Prompts and selected passages go directly to your local runtime. This page does not train on your private data.</p>
+ <p>Choose a model on this device. Your prompt and selected sources stay between your browser and the local service. Nothing here starts training or rents a GPU.</p>
+ <div className="fields"><label>Local model<select value={family} disabled={pending||checking} onChange={e=>{reset();switchModel(e.target.value as Family|'qwen')}}>
+ <option value="core">Prometheon 3B · Text completion</option><option value="proof">Prometheon Proof 001 · Text completion</option><option value="qwen">{m.label} · Questions and answers</option>
+ </select></label></div>
+ {isQwen?<> <p>{m.use}</p>
  <div className="panel fields"><h2><Cpu/> {m.label}</h2>
- <label>Runtime on this device<select disabled={pending} value={engine} onChange={e=>{select(e.target.value as Engine);status('');set('')}}><option value="ollama">Ollama · port 11434</option><option value="portable">Portable library · port 11439</option><option value="mlx">My trained MLX adapter · port 11435</option></select></label>
- <div><button className="secondary" disabled={pending} onClick={async()=>{status('Checking…');status(({ready:'Connected',missing:'Model unavailable',offline:'Local service unreachable'})[await checkModel(undefined,engine)])}}>Check connection</button> <small role="status">{connection}</small></div>
+ <label>Runtime on this device<select disabled={pending||checking} value={engine} onChange={e=>{select(e.target.value as Engine);reset()}}><option value="ollama">Ollama · port 11434</option><option value="portable">Portable library · port 11439</option><option value="mlx">My trained MLX adapter · port 11435</option></select></label>
+ {connectionRow}
  <details><summary>Connect the model</summary><p>On Mac, install <a href="https://ollama.com/download" target="_blank" rel="noreferrer">Ollama</a> and run <code>ollama pull qwen3:8b</code>. Open the local edition if your browser or Ollama blocks the hosted site. A separate download requires about 5.2 GB.</p>
  <p>Already have the portable library? Start its local service and select the portable runtime. An MLX adapter needs its own server. See the <a href={modelGuide} target="_blank" rel="noreferrer">local setup and training guide</a>.</p>
- <a className="secondary" href={m.url} target="_blank" rel="noreferrer"><Download/>AVERRUNCUS Windows package</a></details></div>
- <form className="fields panel" onSubmit={run}><h2>Ask about your sources</h2>
+ <a className="secondary" href={m.url} target="_blank" rel="noreferrer"><Download/>AVERRUNCUS Windows package</a></details></div></>:<div className="panel fields">
+ <h2><Cpu/> {proof?'Prometheon Proof 001':'Prometheon 3B'}</h2>
+ <p>Start a passage and the model will continue it for up to 128 tokens. Check any facts and citations against the original work.</p>
+ {connectionRow}
+ {details.length>0?<dl>{details.map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>:<small>Connect to view the release, parameter count, training tokens and context window.</small>}
+ <details><summary>Model and setup</summary>
+ {proof?<p>This separate research model has 24 layers, 16 attention heads and a 32,000-token vocabulary. Use the original Proof 001 tokenizer and weights. See the <a href={proofCard} target="_blank" rel="noreferrer">model card</a>.</p>:
+ <p>The 3B service reads a private checkpoint with its matching tokenizer or a compatible export. Training totals come from the approved release. A prepared corpus can contain more tokens than the model has processed.</p>}
+ <p>Run the <a href={modelGuide+'#prometheon'} target="_blank" rel="noreferrer">local completion server</a> on port {proof?'11436':'11437'}. To connect from this domain, enable site access on the server. The library never downloads the model automatically.</p></details></div>}
+ <form className="fields panel" onSubmit={run}><h2>{isQwen?'Ask about your sources':'Continue a passage'}</h2>
  {all.length>0&&<><label>Add from your bookshelf<select disabled={pending||ids.length>=7} value="" onChange={e=>{if(e.target.value)choose([...ids,e.target.value])}}><option value="">Select up to seven works</option>{all.filter(w=>!ids.includes(w.id)).map(w=><option key={w.id} value={w.id}>{w.title}</option>)}</select></label>
  {works.map(w=><button className="secondary chosen" key={w.id} type="button" disabled={pending} onClick={()=>choose(ids.filter(id=>id!==w.id))}>{w.title}<X/></button>)}</>}
- <label>Source excerpt (optional)<textarea rows={4} disabled={pending} maxLength={15000} value={excerpt} onChange={e=>paste(e.target.value)} placeholder="Paste a passage you have permission to use."/></label><small>Uses selected records, descriptions, notes and your excerpt. Long passages are shortened to fit. Full books are not fetched automatically.</small>
- <label>Your question<textarea rows={3} required maxLength={1600} disabled={pending} value={question} onChange={e=>ask(e.target.value)} placeholder="How do these authors differ? Cite each source."/></label>
- {pending?<button type="button" className="secondary" onClick={()=>controller.current?.abort()}><Square/>Stop</button>:<button className="primary"><MessagesSquare/>Ask local AI</button>}
+ <label>Source excerpt (optional)<textarea rows={4} disabled={pending} maxLength={15000} value={excerpt} onChange={e=>paste(e.target.value)} placeholder="Paste a passage you have permission to use."/></label><small>Uses selected records, descriptions, notes and your excerpt. {isQwen?'Long passages are shortened to fit.':'Shorten long passages to fit the context window.'} Full books are not fetched automatically.</small>
+ <label>{isQwen?'Your question':'Text to continue'}<textarea rows={3} required maxLength={1600} disabled={pending} value={question} onChange={e=>ask(e.target.value)} placeholder={isQwen?"How do these authors differ? Cite each source.":"The main finding of this study was"}/></label>
+ {!isQwen&&preview&&<details><summary>Preview text sent to the model</summary><div className="prose">{preview}</div></details>}
+ {pending?<button type="button" className="secondary" onClick={()=>controller.current?.abort()}><Square/>Stop</button>:<button disabled={checking||(!isQwen&&!release)} className="primary"><MessagesSquare/>{isQwen?'Ask local AI':'Continue text'}</button>}
  {error&&<div role="alert" className="err">{error}</div>}
- {(answer||pending)&&<div className="answer"><h3>Response</h3><div className="prose">{answer||'Waiting for your local model…'}</div><ol>{context.map((s,i)=><li key={i}>{s.title}</li>)}</ol></div>}
+ {(answer||pending)&&<div className="answer"><h3>{isQwen?'Response':'Generated continuation'}</h3><div className="prose">{answer||'Waiting for your local model…'}</div><ol>{context.map((s,i)=><li key={i}>{s.title}</li>)}</ol></div>}
  </form>
- <div className="panel"><h2>Model details</h2><dl>{info.map(([key,val])=><div key={key}><dt>{key}</dt><dd>{val}</dd></div>)}</dl>
+ {isQwen&&<div className="panel"><h2>Model details</h2><dl>{info.map(([key,val])=><div key={key}><dt>{key}</dt><dd>{val}</dd></div>)}</dl>
  <p>{m.trainingNote}</p><p>AVERRUNCUS pairs this model with separately searchable reference collections. Their contents do not count as additional model training.</p>
- <div className="sources">{[[m.guide,'Installer guide'],[m.card,'Model card'],[m.report,'Training report'],[m.ollama,'Ollama release']].map(([url,label])=><a href={url} key={url} target="_blank" rel="noreferrer">{label}</a>)}</div></div>
+ <div className="sources">{[[m.guide,'Installer guide'],[m.card,'Model card'],[m.report,'Training report'],[m.ollama,'Ollama release']].map(([url,label])=><a href={url} key={url} target="_blank" rel="noreferrer">{label}</a>)}</div></div>}
  </section>
 }

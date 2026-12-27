@@ -24,3 +24,12 @@ model/.verify/
 extras/site/debug.mjs
 
 model/MedlinePlus-Pilot/
+
+# Private model artifacts and download instructions
+*.pt
+*.pth
+*.ckpt
+*.bin
+*.jsonl.gz
+*Segment*Manifest*.json
+*Segment*Download*
