@@ -33,3 +33,5 @@ model/MedlinePlus-Pilot/
 *.jsonl.gz
 *Segment*Manifest*.json
 *Segment*Download*
+!public/downloads/The-Library-of-Alexandria-Mac.zip
+!public/downloads/The-Library-of-Alexandria-Windows.zip

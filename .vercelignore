@@ -11,3 +11,5 @@ tests
 .git
 node_modules
 dist
+!public/downloads/The-Library-of-Alexandria-Mac.zip
+!public/downloads/The-Library-of-Alexandria-Windows.zip

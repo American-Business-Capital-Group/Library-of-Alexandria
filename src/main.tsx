@@ -1,6 +1,6 @@
 import {useEffect,useState, type FormEvent,type ReactNode} from 'react'
 import {createRoot} from 'react-dom/client'
-import {LibraryBig,BookMarked,MessagesSquare,Inbox,UserRound,LogOut,ScrollText,KeyRound,EyeOff,Eye,Mail,ShieldCheck,BookOpen,ChevronRight,Menu,X,CodeXml,ArrowUpRight} from 'lucide-react'
+import {LibraryBig,BookMarked,MessagesSquare,Inbox,UserRound,LogOut,ScrollText,KeyRound,EyeOff,Eye,Mail,ShieldCheck,BookOpen,ChevronRight,Menu,X,CodeXml,ArrowUpRight,ArrowLeft} from 'lucide-react'
 import '@fontsource-variable/inter'
 import '@fontsource-variable/cinzel'
 import './style.css'
@@ -8,14 +8,14 @@ import {api} from './api'
 import type {Desk,Entry,User,Work} from './types'
 import Library from './Library'
 import {Requests,Order,Research,Privacy,Account} from './Study'
-const title='The Library of Alexandria'
-const source='https://github.com/American-Business-Capital-Group/Library-of-Alexandria'
-function Footer(){
- return <footer><span>{title} v1.01</span> · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved</footer>
-}
+import {PublicPages,Footer,title,source,route} from './PublicPages'
+const path=route()
+const headings:Record<string,string>={'/about':'About','/download':'Download','/sign-in':'Sign in','/create-account':'Create an account','/library':'Library'}
+if(headings[path])document.title=headings[path]+' · '+title
+
 function Auth({enter,alert}:{enter:(d:Desk)=>void;alert:string}){
- const [newUser,toggle]=useState(false),[visible,show]=useState(false),[busy,lock]=useState(false),[err,report]=useState(alert),[privacy,notice]=useState(false)
- function switchForm(){toggle(!newUser);report('');show(false);window.scrollTo(0,0)}
+ const newUser=route()==='/create-account'
+ const [visible,show]=useState(false),[busy,lock]=useState(false),[err,report]=useState(alert),[privacy,notice]=useState(false)
  async function submit(e:FormEvent<HTMLFormElement>){
   e.preventDefault()
   const fields=Object.fromEntries(new FormData(e.currentTarget))
@@ -27,6 +27,7 @@ function Auth({enter,alert}:{enter:(d:Desk)=>void;alert:string}){
  <section className="hall"><div className="hall-title"><span className="ornament"><i/>✦<i/></span>
  <h1>The Library of<br/>Alexandria</h1><p>All the world’s knowledge — never lost again.</p></div></section>
  <section className="gate-pane">
+ <a className="back-home" href="/"><ArrowLeft size={16}/> Home</a>
  <div className="gate-body">
  <img className="seal" width="110" height="110" src="/badge.png" alt={title}/>
  <h2>{newUser?'Create an account':'Sign in'}</h2>
@@ -40,7 +41,7 @@ function Auth({enter,alert}:{enter:(d:Desk)=>void;alert:string}){
  {newUser&&<small>We store your profile to manage your account. Read the <button className="inline" type="button" onClick={()=>notice(true)}>privacy notice</button>.</small>}
  <button className="primary" disabled={busy}>{busy?'Please wait…':newUser?'Create account':'Sign in'}<ChevronRight size={17}/></button>
  </form>
- <div className="change">{newUser?'Already registered?':'New to the library?'} <button className="inline" onClick={switchForm} disabled={busy}>{newUser?'Sign in':'Create an account'}</button></div>
+ <div className="change">{newUser?'Already registered?':'New to the library?'} <a className="inline" href={newUser?'/sign-in':'/create-account'}>{newUser?'Sign in':'Create an account'}</a></div>
  <div className="resources"><button onClick={()=>notice(true)}><ShieldCheck/> Privacy</button><a href={source} target="_blank" rel="noreferrer"><CodeXml/> Source code</a></div>
  </div>
  <Footer/>
@@ -50,15 +51,26 @@ type Section='Library'|'Bookshelf'|'Local AI'|'AI training data'|'Quote inbox'|'
 function App(){
  const [desk,setDesk]=useState<Desk|null>(null),[error,setError]=useState(''),[page,setPage]=useState<Section>('Library'),[menu,open]=useState(false),[selected,select]=useState<Work>(),[privacy,notice]=useState(false)
  function change(p:Section){setPage(p);open(false);if(p!=='Local AI')select(undefined);window.scrollTo(0,0)}
- function clear(message=''){setDesk({user:null,entries:[]});change('Library');setError(message);notice(false)}
+ function clear(message=''){
+   if(route()==='/library'){history.replaceState(null,'','/sign-in');document.title='Sign in · '+title}
+   setDesk({user:null,entries:[]});change('Library');setError(message);notice(false)}
+ function enter(next:Desk){
+   if(!next.user){clear();return}
+   if(route()!=='/library')history.replaceState(null,'','/library')
+   document.title='Library · '+title
+   setError('');setDesk(next)
+ }
  useEffect(()=>{
    const expire=()=>clear('Your session expired. Please sign in again.')
    window.addEventListener('expired',expire)
-   api<Desk>('session').then(setDesk).catch(e=>clear(e.message))
-   return ()=>window.removeEventListener('expired',expire)
+   const refresh=()=>api<Desk>('session').then(enter).catch(e=>clear(e.message))
+   const restore=(e:PageTransitionEvent)=>{if(e.persisted){setDesk(null);void refresh()}}
+   window.addEventListener('pageshow',restore)
+   void refresh()
+   return ()=>{window.removeEventListener('expired',expire);window.removeEventListener('pageshow',restore)}
  },[])
  if(!desk)return <main className="loading"><img src="/badge.png" width="92" alt={title}/><p>Opening your library…</p></main>
- if(!desk.user)return <Auth alert={error} enter={v=>{setError('');setDesk(v)}}/>
+ if(!desk.user)return <Auth alert={error} enter={enter}/>
  const user=desk.user
  function nav(p:Section,icon:ReactNode){
    return <button key={p} aria-current={page===p?'page':undefined} onClick={()=>change(p)}>{icon}{p}{p==='Bookshelf'&&<span>{desk?.entries.length}</span>}</button>
@@ -73,7 +85,7 @@ function App(){
  <div className="mobile-head"><button onClick={()=>open(!menu)} aria-label={menu?'Close navigation':'Open navigation'}>{menu?<X/>:<Menu/>}</button><span>{title}</span><img src="/badge.png" width="44" alt=""/></div>
  {menu&&<button className="shade" aria-label="Dismiss navigation" onClick={()=>open(false)}/>}
  <aside className="rail">
-  <button className="rail-brand" onClick={()=>change('Library')}><img src="/badge.png" alt="" width="100"/><span>The Library of<br/>Alexandria</span></button>
+  <a href="/" className="rail-brand" aria-label="Library homepage"><img src="/badge.png" alt="" width="100"/><span>The Library of<br/>Alexandria</span></a>
   <nav aria-label="Main">
    {nav('Library',<LibraryBig/>)}{nav('Bookshelf',<BookMarked/>)}{nav('Local AI',<MessagesSquare/>)}
    <hr/>
@@ -93,4 +105,4 @@ function App(){
  {privacy&&<Privacy close={()=>notice(false)}/>}
  </div>
 }
-createRoot(document.getElementById('root')!).render(<App/>)
+createRoot(document.getElementById('root')!).render(['/','/about','/download'].includes(path)?<PublicPages path={path}/>:<App/>)

@@ -11,7 +11,11 @@ const port=Number(process.env.PORT||4173)
 const config={host:'127.0.0.1',port,strictPort:true,cors:false as const}
 const plugin={name:'library-api',configureServer:hook,configurePreviewServer:hook}
 function hook(s:{middlewares:import('vite').Connect.Server}){
- s.middlewares.use('/api/desk',handler)
+ s.middlewares.use((req,res,next)=>{
+  if(req.url?.split('?',1)[0]==='/api/desk')return handler(req,res)
+  if(req.url?.startsWith('/api/')){res.writeHead(404).end();return}
+  next()
+ })
 }
 if(process.argv.includes('--production')){
  const server=await preview({preview:config,plugins:[plugin]});server.printUrls()

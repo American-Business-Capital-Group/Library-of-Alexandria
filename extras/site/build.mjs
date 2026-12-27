@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { resolve, dirname, extname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { gzipSync } from 'node:zlib'
+import { createHash } from 'node:crypto'
 import { build as bundle } from 'esbuild'
 import { build as vite } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -18,6 +19,8 @@ const types = {
   '.webmanifest': 'application/manifest+json',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
+  '.mp4': 'video/mp4',
+  '.zip': 'application/zip',
   '.svg': 'image/svg+xml',
 }
 async function clientAssets() {
@@ -26,6 +29,9 @@ async function clientAssets() {
     const mime = types[extname(name)]
     if (!mime) throw new Error('Unexpected asset type for ' + name)
     assets['/' + name] = [mime, Buffer.from(bytes).toString(mime.includes('charset=utf-8') ? 'utf8' : 'base64')]
+    if (mime === 'video/mp4' || mime === 'application/zip') {
+      assets['/' + name].push('"' + createHash('sha256').update(bytes).digest('hex') + '"')
+    }
   }
   const result = await vite({
     root, configFile: false, plugins: [react()], envDir: false,
@@ -37,6 +43,14 @@ async function clientAssets() {
   // Only the named public assets and compiled Vite output can enter the Worker.
   for (const file of ['app.webmanifest', 'badge.png', 'reading-room.jpg']) {
     add(file, await readFile(resolve(root, 'public', file)))
+  }
+  for (const file of [
+    'alexandria.jpg', 'alexandria.mp4',
+    'downloads/The-Library-of-Alexandria-Mac.zip',
+    'downloads/The-Library-of-Alexandria-Windows.zip',
+  ]) {
+    const source = resolve(root, 'public', file)
+    if (existsSync(source)) add(file, await readFile(source))
   }
   if (!assets['/index.html']) throw new Error('Missing Vite entrypoint')
   return assets

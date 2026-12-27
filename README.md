@@ -8,6 +8,16 @@
 
 Search nonfiction, textbooks and papers in one place. Save records, take private notes and track reading progress. Full texts stay at their sources until you choose to open them. Access to a record does not guarantee permission to download, train on or distribute its text.
 
+## Website and desktop downloads
+
+[Home](https://libraryofalexandria.si/) · [About](https://libraryofalexandria.si/about) · [Download](https://libraryofalexandria.si/download) · [Sign in](https://libraryofalexandria.si/sign-in) · [Create an account](https://libraryofalexandria.si/create-account) · [American Business Capital Group, Inc.](https://abc-angels.com)
+
+The public homepage uses a silent 10-second loop generated in Higgsfield with Kling 4.5 Preview from the existing reading-room image. The original photograph remains visible when motion is reduced or playback fails. Use the player button to pause or resume. The public pages do not fetch your private shelf. Opening `/library` requires a session.
+
+Both preview packages use the hosted service and need internet access. They include no books or model weights. The [Mac app](desktop/mac/README.md) uses WebKit on macOS 13 and later for Intel and Apple silicon. It has an ad hoc signature and has not been notarized by Apple. The [Windows x64 app](desktop/windows/README.md) opens Microsoft Edge in app mode and is unsigned. If your system blocks a preview, use the web version.
+
+The release archives in `public/downloads/` are the only ZIP files bundled into the Worker. To rebuild, use a fresh scratch copy without the prebuilt archive for that platform. Verify package integrity before distributing a new release.
+
 ## Start on your computer
 
 Use Node 22.16 or later with npm. The local edition runs on the loopback interface. Its accounts and shelves are separate from the hosted service.
@@ -42,4 +52,4 @@ For hosted builds see [the Worker instructions](extras/site/README.md). The opti
 
 The source code is available under the [MIT License](LICENSE). American Business Capital Group, Inc. retains its name, badge and brand rights. Replace branding when distributing an independent service. Fonts, model weights, linked publications and datasets retain their own licenses. The app includes no full-text archive, production records, administrator credentials or model weights.
 
-The Library of Alexandria v1.01 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved
+The Library of Alexandria v1.02 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved
