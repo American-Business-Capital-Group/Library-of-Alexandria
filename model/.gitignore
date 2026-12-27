@@ -1,0 +1,8 @@
+.verify/
+.venv/
+__pycache__/
+*.safetensors
+*.gguf
+adapters/
+base/
+MedlinePlus-Pilot/

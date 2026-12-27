@@ -1,0 +1,13 @@
+.private
+.env*
+*.sqlite*
+*.zip
+*.jsonl
+*.safetensors
+*.gguf
+*.zim
+model
+tests
+.git
+node_modules
+dist

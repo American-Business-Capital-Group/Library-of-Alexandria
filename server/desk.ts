@@ -1,0 +1,88 @@
+import {z} from 'zod'
+import {randomUUID} from 'node:crypto'
+import {authenticate,session,limit,denied,Problem,text,email,phone} from './auth.js'
+import {read,write,quoteKeys,Conflict} from './store.js'
+import {search} from './catalog.js'
+import {models,collections,type Quote,type Entry} from '../src/types.js'
+
+const kind=z.enum(['nonfiction','textbook','paper'])
+const opt=z.string().trim().max(80).optional()
+const year=z.number().int().min(1).max(9999).optional()
+const query=z.object({q:z.string().trim().max(160).default(''),kind:kind.optional(),source:opt,language:opt,author:opt,publisher:opt,subject:opt,yearFrom:year,yearTo:year,open:z.boolean().optional(),pdf:z.boolean().optional(),page:z.number().int().min(1).max(500).optional(),suggest:z.boolean().optional(),sort:z.enum(['newest','oldest','title','relevance']).optional()})
+const link=z.string().max(4096).url().regex(/^https:\/\//i)
+const book=z.object({id:text(256),title:text(1000),kind,authors:z.array(text(450)).max(60),source:text(),url:link,open:z.boolean(),pdf:link.optional(),cover:link.optional(),year:z.number().int().optional(),language:opt,subjects:z.array(text(400)).max(80),publisher:z.string().max(1000).optional(),isbn:opt,doi:z.string().max(350).optional(),identifiers:z.array(text(500)).max(40).optional(),description:z.string().max(6000).optional()})
+const entry=z.object({work:book,notes:z.string().max(10000),status:z.enum(['Reading','Want to read','Finished']),savedAt:z.string().datetime()})
+const quote=z.object({firstName:text(),lastName:text(),phone,email,company:text(200),address:text(500),website:link.or(z.literal('')),ein:z.string().regex(/^\d{2}-?\d{7}$/),model:z.enum(models),works:z.enum(collections),tokens:z.string().regex(/^[1-9]\d{0,20}$/),notes:z.string().max(4000)})
+const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}
+export async function desk(req:Request,ip:string){
+ let cookie=''
+ const json=(value:unknown,status=200)=>new Response(JSON.stringify(value),{status,headers:{...headers,...(cookie?{'Set-Cookie':cookie}:{})}})
+ try{
+  const url=new URL(req.url),secure=url.protocol==='https:'
+  if(req.method!=='POST'||req.headers.get('x-library')!=='desk'||req.headers.get('content-type')?.split(';')[0]!=='application/json'||req.headers.get('origin')!==url.origin)throw new Problem(403,'Request blocked.')
+  const name=secure?'__Host-desk':'desk'
+  const set=(token:string)=>{cookie=name+'='+token+'; Path=/; HttpOnly; SameSite=Lax; Max-Age='+(token?'43200':'0')+(secure?'; Secure':'')}
+  const raw=await req.text()
+  if(raw.length>80000)throw new Problem(413,'Please shorten your submission.')
+  const {action,data}=z.object({action:text(32),data:z.unknown()}).parse(JSON.parse(raw))
+  const shelf=async(id:string)=>(await read<Entry[]>('shelves/'+id))?.value||[]
+  if(action==='register'||action==='login'){
+   await limit('auth:'+ip,20,600000,true)
+   if(action==='register')await limit('register:'+ip,5,3600000,true)
+   const auth=await authenticate(action,data)
+   set(auth.token)
+   return json({user:auth.user,entries:await shelf(auth.id)})
+  }
+  const token=req.headers.get('cookie')?.split(/;\s*/).find(v=>v.startsWith(name+'='))?.slice(name.length+1)||''
+  const auth=await session(token)
+  if(action==='session')return json(auth?{user:auth.user,entries:await shelf(auth.id)}:{user:null,entries:[]})
+  if(action==='logout'){await auth?.revoke();set('');return json({ok:true})}
+  if(!auth)throw denied()
+  const {id,user}=auth
+  await limit('reader:'+id,120,60000)
+  if(action==='search')return json(await search(query.parse(data)))
+  if(action==='change'){
+    await limit('change:'+id,5,600000,true)
+    await auth.change(data)
+    return json({ok:true})
+  }
+  if(action==='save'||action==='remove'){
+   const path='shelves/'+id, row=await read<Entry[]>(path)
+   const next=action==='save'?entry.parse(data):undefined
+   const target=next?.work.id??z.object({id:text(256)}).parse(data).id
+   const items=(row?.value||[]).filter(e=>e.work.id!==target)
+   if(next)items.unshift(next)
+   if(Buffer.byteLength(JSON.stringify(items))>3000000)throw new Problem(413,'Your bookshelf is full. Export and remove older titles first.')
+   await write(path,items,row?.version)
+   return json({entries:items})
+  }
+  if(action==='quote'){
+   const details=quote.parse(data)
+   await limit('quote:'+id,5,3600000,true)
+   const ticket={...details,id:String(9999999999999-Date.now())+'-'+randomUUID(),created:new Date().toISOString(),status:'New'}
+   await write('quotes/'+ticket.id,{...ticket,submittedBy:user.email})
+   return json({id:ticket.id})
+  }
+  if(!user.admin)throw new Problem(403,'Administrator access required.')
+  if(action==='inbox'){
+   const {paths,cursor}=await quoteKeys(z.object({cursor:z.string().max(4096).optional()}).parse(data).cursor)
+   const quotes=await Promise.all(paths.map(async path=>(await read<Quote>(path))?.value))
+   return json({quotes:quotes.filter(Boolean),cursor})
+  }
+  if(action==='status'){
+   const {id,status}=z.object({id:z.string().regex(/^\d{13}-[a-f0-9-]{36}$/),status:z.enum(['New','Reviewing','Closed'])}).parse(data)
+   const path='quotes/'+id, row=await read<Quote>(path)
+   if(!row)throw new Problem(404,'Request unavailable.')
+   await write(path,{...row.value,status},row.version)
+   return json({ok:true})
+  }
+  throw new Problem(404,'Unknown operation.')
+ }catch(e){
+  if(e instanceof Problem)return json({error:e.message},e.code)
+  if(e instanceof Conflict)return json({error:'That record just changed. Refresh and try again.'},409)
+  if(e instanceof z.ZodError)return json({error:'Check the '+(e.issues[0]?.path.join(' ')||'submitted')+' field.'},400)
+  if(e instanceof SyntaxError)return json({error:'Invalid request.'},400)
+  console.error('Desk operation failed',e instanceof Error?e.name:'unknown')
+  return json({error:'The library service is unavailable. Please try again.'},503)
+ }
+}

@@ -1,0 +1,7 @@
+mlx-lm==0.32.2
+mlx==0.33.0
+transformers==5.27.1
+tqdm==4.70.2
+pypdf==6.21.4
+libzim==4.1.0
+beautifulsoup4==4.15.0

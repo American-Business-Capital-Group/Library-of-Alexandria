@@ -1,0 +1,18 @@
+export type Kind = 'nonfiction'|'textbook'|'paper'
+export interface Work {
+ id:string; title:string; authors:string[]; kind:Kind; year?:number; publisher?:string;
+ source:string; url:string; pdf?:string; open:boolean; language?:string; subjects:string[];
+ isbn?:string; doi?:string; identifiers?:string[]; description?:string; cover?:string
+}
+export interface SearchInput {
+ q:string; kind?:Kind; source?:string; language?:string; yearFrom?:number; yearTo?:number;
+ author?:string; publisher?:string; subject?:string; open?:boolean; pdf?:boolean;
+ sort?:'relevance'|'newest'|'oldest'|'title'; page?:number; suggest?:boolean
+}
+export interface Results { items:Work[]; warnings:string[]; more:boolean }
+export type Entry = {work:Work; notes:string; status:'Want to read'|'Reading'|'Finished'; savedAt:string}
+export interface User {firstName:string;lastName:string;email:string;phone:string;city:string;state:string;country:string;admin:boolean}
+export const models = ['Language model','Reasoning model','Embedding model','Multimodal model','Classifier','Other'] as const
+export const collections = ['Nonfiction books','Textbooks','Academic papers','Reference works','Mixed collection','Other'] as const
+export type Quote = Pick<User,'firstName'|'lastName'|'email'|'phone'> & {company:string;address:string;website:string;ein:string;model:string;tokens:string;works:string;notes:string;id:string;created:string;status:'New'|'Reviewing'|'Closed'}
+export type Desk = {user:User|null;entries:Entry[]}

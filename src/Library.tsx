@@ -1,0 +1,542 @@
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import type { FormEvent, Ref } from 'react'
+import {
+  ArrowDownUp, ArrowLeft, ArrowRight, Atom, Bookmark, BookMarked, BookOpen,
+  ChartNoAxesCombined, Check, ChevronDown, Clipboard, Compass, Dna, Download,
+  ExternalLink, Feather, FileText, Globe, GraduationCap, Landmark, LayoutGrid,
+  LibraryBig, List, LoaderCircle, MessageSquareText, Orbit, Search, ShieldCheck, SlidersHorizontal,
+  Telescope, Trash2, X,
+} from 'lucide-react'
+import { api } from './api'
+import type { Entry, Kind, Results, SearchInput, Work } from './types'
+import './library.css'
+
+interface Props {
+  shelf: boolean
+  entries: Entry[]
+  save: (entry: Entry) => Promise<void>
+  remove: (id: string) => Promise<void>
+  ask: (work: Work) => void
+}
+
+type Filters = Pick<SearchInput,
+  'source' | 'language' | 'yearFrom' | 'yearTo' | 'author' | 'publisher' | 'subject' | 'open' | 'pdf'
+> & { status?: Entry['status'] }
+
+const collectionTabs = [
+  { code: undefined, label: 'All', Icon: LibraryBig },
+  { code: 'nonfiction', label: 'Nonfiction', Icon: BookOpen },
+  { code: 'textbook', label: 'Textbooks', Icon: GraduationCap },
+  { code: 'paper', label: 'Academic papers', Icon: FileText },
+] as const
+const kindLabel = { nonfiction: 'Nonfiction', textbook: 'Textbook', paper: 'Academic paper' }
+const sources: Record<string, Kind[]> = {
+  'Open Library': ['nonfiction', 'textbook'],
+  'Open Textbook Library': ['textbook'],
+  OpenAlex: ['paper'],
+  Crossref: ['paper'],
+  arXiv: ['paper'],
+}
+const languages = {
+  en: 'English', es: 'Spanish', fr: 'French', de: 'German', it: 'Italian',
+  pt: 'Portuguese', zh: 'Chinese', ja: 'Japanese', ko: 'Korean', ar: 'Arabic',
+  nl: 'Dutch', ru: 'Russian', hi: 'Hindi', pl: 'Polish', tr: 'Turkish',
+  he: 'Hebrew', sv: 'Swedish', uk: 'Ukrainian',
+}
+const statuses: Entry['status'][] = ['Want to read', 'Reading', 'Finished']
+const labels: Record<keyof Filters, string> = {
+  author: 'Author', subject: 'Subject', publisher: 'Publisher', language: 'Language',
+  yearFrom: 'From', yearTo: 'To', source: 'Source', status: 'Status',
+  open: 'Open access', pdf: 'PDF available',
+}
+const languageName = (code: string) => languages[code as keyof typeof languages] || code
+const byline = (work: Work) => [work.authors.length > 3 ? work.authors[0] + ' et al.' : work.authors.join(', '), work.year].filter(Boolean).join(' · ')
+const errorText = (error: unknown) => error instanceof Error ? error.message : 'Request failed. Try again.'
+const external = (url?: string) => url && /^https?:\/\//i.test(url) ? url : undefined
+const initialEntry = (work: Work): Entry => ({ work, notes: '', status: 'Want to read', savedAt: new Date().toISOString() })
+
+function searchShelf(entries: Entry[], { q, kind, source, author, subject, yearFrom, yearTo, publisher, language, open, pdf, sort, status }: SearchInput & Filters) {
+  const normalize = (s = '') => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
+  const terms = normalize(q).trim().split(/\s+/)
+  const compact = (s: string) => normalize(s).replace(/[^a-z0-9]/g, '')
+  const number = compact(q.replace(/^(isbn(-1[03])?|doi|arxiv)[\s:]+/i, ''))
+  const found = entries.filter(({ work: w, notes, status: progress }) => {
+    if ((status && status !== progress) || (kind && w.kind !== kind) ||
+        (source && source !== w.source) || (language && language !== w.language) ||
+        (open && !w.open) || (pdf && !w.pdf) ||
+        (yearFrom && (!w.year || w.year < yearFrom)) || (yearTo && (!w.year || w.year > yearTo)) ||
+        !normalize(w.authors.join(' ')).includes(normalize(author)) ||
+        !normalize(w.publisher).includes(normalize(publisher)) ||
+        !normalize([w.title, ...w.subjects].join(' ')).includes(normalize(subject))) return false
+    const identifiers = [w.id, w.isbn, w.doi, ...(w.identifiers ?? [])]
+    const haystack = normalize([w.title, w.publisher, w.year, ...w.authors, ...w.subjects, notes, ...identifiers].join(' '))
+    return terms.every(t => haystack.includes(t)) || (number && identifiers.some(id => id && compact(id).includes(number)))
+  })
+  return found.sort((a, b) => {
+    if (sort === 'title') return a.work.title.localeCompare(b.work.title)
+    if (sort === 'newest') return (b.work.year ?? 0) - (a.work.year ?? 0)
+    if (sort === 'oldest') return (a.work.year ?? Infinity) - (b.work.year ?? Infinity)
+    return b.savedAt.localeCompare(a.savedAt)
+  }).map(entry => entry.work)
+}
+
+function citation(w: Work) {
+  return [w.authors.join(', '), w.year && '(' + w.year + ')', w.title, w.publisher, w.doi ? 'https://doi.org/' + w.doi : w.url]
+    .filter(Boolean).join('. ')
+}
+
+function exportBibTeX(works: Work[]) {
+  const escape = (s: string) => s.replace(/\\/g, ' ').replace(/([#$%&_{}])/g, '\\$1').replace(/\s+/g, ' ')
+  const text = works.map((w, index) => {
+    const paper = w.kind === 'paper'
+    const fields = {
+      title: w.title, author: w.authors.join(' and '), year: w.year, publisher: w.publisher,
+      isbn: w.isbn, doi: w.doi, url: external(w.url),
+    }
+    const contents = Object.entries(fields).filter(([,v]) => v)
+      .map(([name, value]) => '  ' + name + ' = {' + escape(String(value)) + '}').join(',\n')
+    return '@' + (paper ? 'article' : 'book') + '{' + (w.id.replace(/[^a-z0-9]/gi, '').slice(0,45) || 'work') + '_' + (index+1) + ',\n' + contents + '\n}'
+  }).join('\n\n')
+  const anchor = document.createElement('a')
+  anchor.href = URL.createObjectURL(new Blob([text], { type: 'application/x-bibtex;charset=utf-8' }))
+  anchor.download = 'Library-of-Alexandria-citations.bib'
+  anchor.click()
+  window.setTimeout(() => URL.revokeObjectURL(anchor.href), 5000)
+}
+
+// Typographic place cards use only the record. No third-party image requests.
+function Cover({ work }: { work: Work }) {
+  const n = Array.from(work.title).reduce((i, c) => i + c.charCodeAt(0), 0)
+  const symbols = [Compass, Orbit, Globe, Telescope, Atom, Feather]
+  const text = [work.title, ...work.subjects].join(' ')
+  const Symbol = /econom|financ|market|business/i.test(text) ? ChartNoAxesCombined :
+    /biolog|genet|medicine|cellular|genome/i.test(text) ? Dna :
+    /histor|civilization|philosoph/i.test(text) ? Landmark :
+    /physic|quantum|chemi/i.test(text) ? Atom : symbols[n % symbols.length]
+  const color = work.kind === 'paper' ? 'paper' : (n + (work.kind === 'nonfiction' ? 2 : 3)) % 4
+  return <div className={'la-cover la-cover-' + color} aria-hidden="true">
+    <div>
+      <Symbol strokeWidth={1.35} />
+      <span>{work.title}</span>
+      <small>{work.year || '◆'}</small>
+    </div>
+  </div>
+}
+
+function FiltersPanel({ value, kind, shelf, apply, close, formRef }: {
+  value: Filters, kind?: Kind, shelf: boolean, apply: (filters: Filters) => void, close: () => void, formRef: Ref<HTMLFormElement>
+}) {
+  const [error, setError] = useState('')
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const data = new FormData(event.currentTarget)
+    const read = (key: string) => String(data.get(key) ?? '').trim() || undefined
+    const yearFrom = Number(read('yearFrom')) || undefined
+    const yearTo = Number(read('yearTo')) || undefined
+    if (yearFrom && yearTo && yearFrom > yearTo) {
+      setError('The first year must be earlier than or equal to the last year.')
+      return
+    }
+    apply({
+      author: read('author'), publisher: read('publisher'), subject: read('subject'), source: read('source'),
+      language: read('language'), yearFrom, yearTo, open: data.has('open') || undefined,
+      pdf: data.has('pdf') || undefined, status: read('status') as Filters['status'],
+    })
+  }
+  return <form className="la-panel" ref={formRef} onSubmit={submit} aria-label="Search filters">
+    <div className="la-fields">
+      {(['author', 'subject', 'publisher'] as const).map(key =>
+        <label key={key}>{labels[key]}
+          <input name={key} maxLength={80} defaultValue={value[key]} placeholder={'Any ' + key} />
+        </label>)}
+      <label>Source
+        <select name="source" defaultValue={value.source}>
+          <option value="">All sources</option>
+          {Object.keys(sources).filter(name => !kind || sources[name].includes(kind)).map(name => <option key={name}>{name}</option>)}
+        </select>
+      </label>
+      <label>Language
+        <select name="language" defaultValue={value.language}>
+          <option value="">Any language</option>
+          {Object.entries(languages).map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+        </select>
+      </label>
+      <div className="la-years">{(['yearFrom', 'yearTo'] as const).map(key =>
+        <label key={key}>{key === 'yearFrom' ? 'Year from' : 'Year to'}
+          <input type="number" name={key} min="1" max="9999" defaultValue={value[key]} placeholder="YYYY" />
+        </label>)}</div>
+      {shelf && <label>Reading status
+        <select name="status" defaultValue={value.status}>
+          <option value="">Any status</option>
+          {statuses.map(name => <option key={name}>{name}</option>)}
+        </select>
+      </label>}
+    </div>
+    <div className="la-panel-actions">
+      <label><input type="checkbox" name="open" defaultChecked={value.open} /> Open access</label>
+      <label><input type="checkbox" name="pdf" defaultChecked={value.pdf} /> PDF available</label>
+      <div className="la-controls">
+        <button className="la-link" type="button" onClick={() => apply({})}>Clear all</button>
+        <button className="la-btn" type="button" onClick={close}>Cancel</button>
+        <button className="la-btn la-primary">Apply filters</button>
+      </div>
+    </div>
+    {error && <p role="alert">{error}</p>}
+  </form>
+}
+
+function Details({ work, entry, save, remove, ask, close }: Pick<Props, 'save' | 'remove' | 'ask'> & {
+  work: Work, entry?: Entry, close: () => void
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [notes, setNotes] = useState(entry?.notes ?? '')
+  const [status, setStatus] = useState<Entry['status']>(entry?.status ?? 'Want to read')
+  const [saving, setSaving] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [manualCopy, setManualCopy] = useState(false)
+  const dirty = notes !== (entry?.notes ?? '') || status !== (entry?.status ?? 'Want to read')
+  const identifiers = Array.from(new Set(work.identifiers)).filter(n => n !== work.doi && n !== work.isbn)
+  const properties = [
+    ['Publisher', work.publisher], ['Year', work.year], ['Language', work.language && languageName(work.language)],
+    ['ISBN', work.isbn], ['DOI', work.doi], ['Other IDs', identifiers.join(' · ')], ['Source', work.source],
+    ['Subjects', work.subjects.slice(0, 12).join(' · ')],
+  ].filter(([,v]) => v)
+
+  useEffect(() => {
+    const el = dialog.current!
+    el.showModal()
+    return () => el.close()
+  }, [])
+  function leave(next = close) {
+    if (!saving && (!dirty || window.confirm('Discard unsaved changes?'))) next()
+  }
+  async function update(deleting = false) {
+    if (deleting && !window.confirm('Remove this work and its notes from your bookshelf?')) return
+    setSaving(true)
+    setNotice('')
+    try {
+      if (deleting) {
+        await remove(work.id)
+        close()
+      } else {
+        await save({ ...(entry ?? initialEntry(work)), notes, status })
+        setNotice('Saved to your bookshelf.')
+      }
+    } catch (error) { setNotice(errorText(error)) }
+    finally { setSaving(false) }
+  }
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(citation(work))
+      setNotice('Citation copied.')
+    } catch {
+      setManualCopy(true)
+      setNotice('Select and copy the citation below.')
+    }
+  }
+
+  return <dialog className="la-dialog" ref={dialog} aria-labelledby="la-work-title"
+    onCancel={event => { event.preventDefault(); leave() }}
+    onClick={event => { if (event.target === event.currentTarget) leave() }}>
+    <div className="la-detail">
+      <div className="la-detail-top">
+        <span>{kindLabel[work.kind]}{work.open && ' · Open access'}</span>
+        <button className="la-icon" aria-label="Close details" onClick={() => leave()}><X /></button>
+      </div>
+      <div className="la-detail-head">
+        <Cover work={work} />
+        <div>
+          <h2 id="la-work-title">{work.title}</h2>
+          {work.authors.length > 0 && <p>{work.authors.join(', ')}</p>}
+          <div className="la-controls">
+            {external(work.url) && <a className="la-btn la-primary" href={external(work.url)} target="_blank" rel="noopener noreferrer">{work.open ? 'Read online' : 'View source'} <ExternalLink /></a>}
+            {external(work.pdf) && work.pdf !== work.url && <a className="la-btn" href={external(work.pdf)} target="_blank" rel="noopener noreferrer">Open PDF <ExternalLink /></a>}
+          </div>
+        </div>
+      </div>
+      <div className="la-controls la-cite">
+        <button className="la-link" onClick={copy}><Clipboard />Copy citation</button>
+        <button className="la-link" onClick={() => exportBibTeX([work])}><Download />BibTeX</button>
+        <button className="la-link" onClick={() => leave(() => { close(); ask(work) })}><MessageSquareText />Ask local AI</button>
+      </div>
+      {manualCopy && <textarea aria-label="Citation" readOnly onFocus={e => e.target.select()} value={citation(work)} />}
+      <div className="la-note">
+        <label className="la-status">Reading status
+          <select value={status} disabled={saving} onChange={e => { setStatus(e.target.value as Entry['status']); setNotice('') }}>
+            {statuses.map(item => <option key={item}>{item}</option>)}
+          </select>
+        </label>
+        <label>Private notes
+          <textarea rows={3} value={notes} disabled={saving} maxLength={10000}
+            placeholder="Add a thought, question or page reference…"
+            onChange={e => { setNotes(e.target.value); setNotice('') }} />
+        </label>
+        <div className="la-controls">
+          <button className="la-btn la-primary" onClick={() => update()} disabled={saving || (!!entry && !dirty)}>
+            {saving ? <LoaderCircle className="la-spin" /> : entry && !dirty ? <Check /> : <Bookmark />}
+            {entry ? dirty ? 'Save changes' : 'Saved' : 'Save to bookshelf'}
+          </button>
+          {entry && <button className="la-link" onClick={() => update(true)} disabled={saving}><Trash2 />Remove</button>}
+          {notice && <span role="status">{notice}</span>}
+        </div>
+      </div>
+      {work.description && <p className="la-description">{work.description}</p>}
+      <dl>{properties.map(([label, value]) =>
+        <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+    </div>
+  </dialog>
+}
+
+const emptyResults: Results = { items: [], warnings: [], more: false }
+
+function Catalog({ shelf, entries, save, remove, ask }: Props) {
+  const [input, setInput] = useState('')
+  const [query, setQuery] = useState('')
+  const [kind, setKind] = useState<Kind>()
+  const [filters, setFilters] = useState<Filters>({})
+  const [panel, setPanel] = useState(false)
+  const [sort, setSort] = useState<SearchInput['sort']>('relevance')
+  const [page, setPage] = useState(1)
+  const [results, setResults] = useState<Results>(emptyResults)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(!shelf)
+  const [retry, setRetry] = useState(0)
+  const [focus, setFocus] = useState(false)
+  const [suggestions, setSuggestions] = useState<Work[]>([])
+  const [active, setActive] = useState(-1)
+  const [detail, setDetail] = useState<Work>()
+  const [grid, setGrid] = useState(true)
+  const [saving, setSaving] = useState('')
+  const [message, setMessage] = useState('')
+  const listId = useId()
+  const inputRef = useRef<HTMLInputElement>(null)
+  const filterForm = useRef<HTMLFormElement>(null)
+  const top = useRef<HTMLDivElement>(null)
+  const visibleFilters = (Object.keys(filters) as (keyof Filters)[]).filter(key => filters[key])
+  const hasSearch = query !== '' || visibleFilters.length > 0
+  const saved = useMemo(() => new Map(entries.map(e => [e.work.id, e])), [entries])
+  const params = useMemo(() => ({ kind, ...filters, q: query, page, sort }), [kind, filters, query, page, sort])
+  const shown = useMemo(() => shelf ? searchShelf(entries, params) : results.items, [shelf, entries, params, results])
+
+  useEffect(() => {
+    if (shelf) return
+    const controller = new AbortController()
+    setBusy(true)
+    setResults(emptyResults)
+    setError('')
+    api<Results>('search', params, controller.signal).then(data => {
+      if (!controller.signal.aborted) setResults(data)
+    }).catch(e => {
+      if (!controller.signal.aborted) setError(errorText(e))
+    }).finally(() => {
+      if (!controller.signal.aborted) setBusy(false)
+    })
+    return () => controller.abort()
+  }, [shelf, params, retry])
+
+  useEffect(() => {
+    const q = input.trim()
+    setSuggestions([])
+    setActive(-1)
+    if (!focus || q.length < 2) return
+    const request = { ...params, q, page: 1, suggest: true }
+    if (shelf) {
+      setSuggestions(searchShelf(entries, request).slice(0, 7))
+      return
+    }
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      api<Results>('search', request, controller.signal).then(data => {
+        if (!controller.signal.aborted) setSuggestions(data.items.slice(0, 7))
+      }).catch(() => { /* Full search handles connectivity errors. */ })
+    }, 350)
+    return () => {
+      controller.abort()
+      window.clearTimeout(timer)
+    }
+  }, [focus, input, params, shelf, entries])
+
+  function search(next = input.trim()) {
+    setQuery(next)
+    setInput(next)
+    setPage(1)
+    setFocus(false)
+    setMessage('')
+    if (query === next && page === 1 && error) setRetry(r => r + 1)
+  }
+  function selectSuggestion(work: Work) {
+    inputRef.current?.blur()
+    search(work.title.slice(0, 160))
+    setDetail(work)
+  }
+  function updateFilters(next: Filters) {
+    setFilters(next)
+    setPanel(false)
+    search()
+  }
+  function resetSearch() {
+    setFilters({})
+    setKind(undefined)
+    setPanel(false)
+    search('')
+  }
+  function changePage(next: number) {
+    setPage(next)
+    setMessage('')
+    top.current?.scrollIntoView({ block: 'start' })
+  }
+  async function bookmark(work: Work) {
+    if (saved.has(work.id)) {
+      setDetail(work)
+      return
+    }
+    setSaving(work.id)
+    setMessage('')
+    try { await save(initialEntry(work)) }
+    catch (e) { setMessage(errorText(e)) }
+    finally { setSaving('') }
+  }
+
+  const dropdown = focus && suggestions.length > 0
+  const sectionName = shelf ? 'Saved works' : hasSearch ? 'Search results' : 'Selected works'
+  return <div className="la-library">
+    <div className="la-top">
+      <h1>{shelf ? 'Bookshelf' : 'Library'}</h1>
+      {shelf && shown.length > 0 &&
+        <button className="la-btn" onClick={() => exportBibTeX(shown)}><Download />Export BibTeX</button>}
+    </div>
+    <div className="la-tabs" role="group" aria-label="Work type">
+      {collectionTabs.map(({ code, label, Icon }) =>
+        <button key={label} aria-pressed={kind === code} onClick={() => {
+          setKind(code)
+          if (code && filters.source && !sources[filters.source]?.includes(code)) setFilters({ ...filters, source: undefined })
+          setPanel(false)
+          search()
+        }}><Icon />{label}</button>)}
+    </div>
+    <div className="la-search-row" ref={top}>
+      <form className="la-search" role="search" onSubmit={e => {
+        e.preventDefault()
+        if (dropdown && active >= 0 && suggestions[active]) selectSuggestion(suggestions[active])
+        else if (filterForm.current) filterForm.current.requestSubmit()
+        else search()
+      }}>
+        <Search aria-hidden="true" />
+        <input ref={inputRef} role="combobox" autoComplete="off" maxLength={160}
+          aria-label={shelf ? 'Search saved works and notes' : 'Search by title, author, ISBN, DOI or other record number'}
+          aria-expanded={dropdown} aria-controls={dropdown ? listId : undefined} aria-autocomplete="list" aria-describedby={listId + '-privacy'}
+          aria-activedescendant={dropdown && active >= 0 ? listId + '-' + active : undefined}
+          placeholder={shelf ? 'Search saved works and notes…' : 'Search by title, author, ISBN, DOI or record number…'}
+          value={input} onChange={e => { setInput(e.target.value); setFocus(true) }}
+          onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
+          onKeyDown={e => {
+            if (e.key === 'Escape') setFocus(false)
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault()
+              if (!focus) setFocus(true)
+              if (dropdown) {
+                const i = e.key === 'ArrowDown' ? (active+1) % suggestions.length : active <= 0 ? suggestions.length-1 : active-1
+                setActive(i)
+                document.getElementById(listId + '-' + i)?.scrollIntoView({ block: 'nearest' })
+              }
+            }
+          }} />
+        {input && <button type="button" className="la-icon" aria-label="Clear search" onClick={() => {
+          search('')
+          inputRef.current?.focus()
+        }}><X /></button>}
+        <button className="la-btn la-primary la-search-submit" aria-label="Search"><Search /><span>Search</span></button>
+        {dropdown && <div id={listId} className="la-suggestions" role="listbox" aria-label="Suggested works">
+          {suggestions.map((work, i) => <div key={work.id} role="option" aria-selected={active === i} id={listId + '-' + i}
+            onMouseDown={event => event.preventDefault()} onClick={() => selectSuggestion(work)}>
+            {work.kind === 'paper' ? <FileText /> : <BookOpen />}
+            <div><strong>{work.title}</strong><small>{[byline(work), work.isbn || work.doi || work.source].filter(Boolean).join(' · ')}</small></div>
+          </div>)}
+        </div>}
+      </form>
+      <button className="la-btn la-filter-button" aria-label={'Filters' + (visibleFilters.length ? ' (' + visibleFilters.length + ')' : '')}
+        aria-expanded={panel} onClick={() => setPanel(prev => !prev)}>
+        <SlidersHorizontal /><span>Filters</span>{visibleFilters.length > 0 && <b>{visibleFilters.length}</b>}
+      </button>
+    </div>
+    <p id={listId + '-privacy'} className="la-privacy"><ShieldCheck />
+      {shelf ? 'Bookshelf searches stay in your browser.' : 'Searches and suggestions send your terms and filters to external catalogs as you type.'}
+    </p>
+    {panel ? <FiltersPanel value={filters} kind={kind} shelf={shelf} apply={updateFilters} formRef={filterForm} close={() => setPanel(false)} />
+      : visibleFilters.length > 0 && <div className="la-tags">
+        {visibleFilters.map(key => <button key={key} onClick={() => updateFilters({ ...filters, [key]: undefined })}>
+          {labels[key]} {key === 'language' ? languageName(filters.language!) : typeof filters[key] === 'boolean' ? null : filters[key]}
+          <X aria-label="Remove" />
+        </button>)}
+        <button className="la-link" onClick={() => updateFilters({})}>Clear filters</button>
+      </div>}
+
+    <div className="la-toolbar">
+      <div aria-live="polite">
+        <h2>{sectionName}</h2>
+        {!busy && !error && <span>{shown.length.toLocaleString()} {shown.length === 1 ? 'work' : 'works'}{!shelf && (results.more || page > 1) && ' on page ' + page}</span>}
+      </div>
+      <div className="la-controls">
+        <label className="la-sort">
+          <ArrowDownUp />
+          <select aria-label={shelf ? 'Sort bookshelf' : 'Sort this page'} value={sort} onChange={e => {
+            setSort(e.target.value as SearchInput['sort'])
+          }}>
+            <option value="relevance">{shelf ? 'Recently saved' : 'Relevance'}</option>
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+            <option value="title">Title A–Z</option>
+          </select>
+          <ChevronDown />
+        </label>
+        <div className="la-display" role="group" aria-label="Result layout">
+          <button className="la-icon" aria-label="Grid view" aria-pressed={grid} onClick={() => setGrid(true)}><LayoutGrid /></button>
+          <button className="la-icon" aria-label="List view" aria-pressed={!grid} onClick={() => setGrid(false)}><List /></button>
+        </div>
+      </div>
+    </div>
+    {message && <div role="alert" className="la-warning">{message}</div>}
+    {results.warnings.length > 0 && <div className="la-warning" role="status">{results.warnings.map((w,i) => <div key={i}>{w}</div>)}</div>}
+    {busy ? <div className="la-empty" role="status"><LoaderCircle className="la-spin" />Searching the catalog…</div>
+      : error ? <div className="la-empty" role="alert">{error}<button className="la-btn" onClick={() => setRetry(r => r+1)}>Try again</button></div>
+      : !shown.length ? <div className="la-empty" role="status">
+        {shelf && !entries.length ? <><BookMarked /><h3>Your bookshelf is empty</h3>Use the bookmark on a work in Library to keep it here.</>
+          : <><Search /><h3>No matching works{results.more ? ' on this page' : ''}</h3>
+            {results.more ? 'Try the next page or adjust your filters.' : 'Try fewer filters, a shorter title or another identifier.'}
+            <button className="la-btn" onClick={resetSearch}>Reset search</button></>}
+      </div>
+      : <div className={grid ? 'la-grid' : 'la-list'}>
+        {shown.map(work => {
+          const entry = saved.get(work.id)
+          const bookmarkLabel = entry ? 'Edit saved work' : 'Save to bookshelf'
+          return <article className="la-item" key={work.id}>
+            <button className="la-open" aria-label={'Details for ' + work.title} onClick={() => setDetail(work)}>
+              <div className="la-stage"><Cover work={work} /></div>
+              <div className="la-biblio">
+                <span className="la-kind">{kindLabel[work.kind]}{shelf && entry && ' · ' + entry.status}</span>
+                <strong>{work.title}</strong>
+                <span className="la-line">{byline(work)}</span>
+                {!grid && work.description && <span className="la-abstract">{work.description}</span>}
+                <span className="la-source">{work.source}{work.open && <em>Open access</em>}</span>
+              </div>
+            </button>
+            <button className="la-icon la-bookmark" title={bookmarkLabel} aria-label={bookmarkLabel + ' — ' + work.title}
+              data-saved={!!entry} onClick={() => bookmark(work)} disabled={!!saving}>
+              {saving === work.id ? <LoaderCircle className="la-spin" /> : <Bookmark fill={entry ? 'currentColor' : 'none'} />}
+            </button>
+          </article>
+        })}
+      </div>}
+    {!shelf && !busy && (results.more || page > 1) && <div className="la-pages">
+      <button className="la-btn" disabled={page === 1} onClick={() => changePage(page-1)}><ArrowLeft />Previous</button>
+      <span>Page {page}</span>
+      <button className="la-btn" disabled={!results.more} onClick={() => changePage(page+1)}>Next<ArrowRight /></button>
+    </div>}
+    {detail && <Details key={detail.id} work={detail} entry={saved.get(detail.id)} save={save} remove={remove}
+      ask={ask} close={() => setDetail(undefined)} />}
+  </div>
+}
+
+export default function Library(props: Props) {
+  return <Catalog key={props.shelf ? 'shelf' : 'catalog'} {...props} />
+}

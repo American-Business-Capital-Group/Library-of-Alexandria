@@ -1,0 +1,417 @@
+import type { SearchInput, Work, Results } from '../src/types.js'
+
+const OL = 'Open Library'
+const OTL = 'Open Textbook Library'
+const OA = 'OpenAlex'
+const CR = 'Crossref'
+const AR = 'arXiv'
+const otl = 'https://open.umn.edu/opentextbooks/textbooks'
+const isbnRE = /^(?:97[89]\d{10}|\d{9}[\dX])$/
+const arxivRE = /^(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z-]+)?\/\d{7})(?:v\d+)?$/i
+
+function book(key:string, isbn:string, title:string, author:string, year:number, publisher:string, subjects:string[],open=false):Work {
+  return { id:'ol:'+key, title, authors:[author], year, publisher, subjects, isbn, identifiers:[key],
+    source:OL, kind:'nonfiction', url:'https://openlibrary.org/works/'+key, open, language:'en' }
+}
+function textbook(key:number, slug:string, isbn:string, title:string, authors:string[], year:number, publisher:string, subjects:string[], pdf?:string):Work {
+  return { id:'otl:'+key, title, authors, year, publisher, subjects, isbn, identifiers:['OTL:'+key],
+    source:OTL, kind:'textbook', url:otl+'/'+slug, open:true, language:'en', pdf }
+}
+function paper(key:string, doi:string, title:string, authors:string[], year:number, publisher:string, subjects:string[], identifiers:string[], pdf?:string):Work {
+  const source = doi.startsWith('10.48550/arxiv.') ? AR : OA
+  return { id:'doi:'+doi, title, authors, year, publisher, subjects, doi, identifiers:[key,...identifiers], pdf,
+    source, kind:'paper', url:source===AR ? 'https://arxiv.org/abs/'+doi.slice(15) : 'https://doi.org/'+doi, open:!!pdf, language:'en' }
+}
+
+// Metadata only. These choices also work when all of the discovery services are offline.
+const picks:Work[] = [
+  book('OL15992072W','9780374275631','Thinking, Fast and Slow','Daniel Kahneman',2011,'Farrar, Straus and Giroux',['Psychology','Decision making','Behavioral economics']),
+  textbook(191,'principles-of-economics-191','9781938168239','Principles of Economics',['Steven A. Greenlaw','David A. Shapiro','Daniel MacDonald'],2022,'OpenStax',['Economics','Business','Finance']),
+  paper('W2626778328','10.48550/arxiv.1706.03762','Attention Is All You Need',['Ashish Vaswani','Noam Shazeer','Niki Parmar','Jakob Uszkoreit','Llion Jones','Aidan N. Gomez','Łukasz Kaiser','Illia Polosukhin'],2017,'arXiv',['Computer science','Artificial intelligence','Machine learning','Transformers'],['arXiv:1706.03762'],'https://arxiv.org/pdf/1706.03762'),
+  book('OL1892617W','9780553380163','A Brief History of Time','Stephen Hawking',1988,'Bantam Books',['Physics','Astronomy','Cosmology']),
+  textbook(167,'biology-2e','9781947172517','Biology',['Mary Ann Clark','Jung Choi','Matthew Douglas'],2018,'OpenStax',['Biology','Life sciences'],'https://d3bxy9euw4e147.cloudfront.net/oscms-prodcms/media/documents/Biology2e-OP_aHSFm3Y.pdf'),
+  paper('W3011865677','10.2307/1914185','Prospect Theory: An Analysis of Decision under Risk',['Daniel Kahneman','Amos Tversky'],1979,'Econometrica',['Behavioral economics','Psychology','Decision making'],[]),
+  book('OL17075811W','9780062316097','Sapiens: A Brief History of Humankind','Yuval Noah Harari',2011,'Harper',['Anthropology','World history','Civilization']),
+  textbook(10,'calculus','9780961408824','Calculus',['Gilbert Strang'],1991,'Wellesley-Cambridge Press',['Mathematics','Calculus']),
+  paper('W2252795400','10.1103/physrevlett.116.061102','Observation of Gravitational Waves from a Binary Black Hole Merger',['B. P. Abbott','LIGO Scientific Collaboration','Virgo Collaboration'],2016,'Physical Review Letters',['Physics','Astronomy','Black holes'],['arXiv:1602.03837','PMID:26918975'],'https://arxiv.org/pdf/1602.03837'),
+  book('OL15118378W','9780393338829','The Big Short','Michael Lewis',2010,'W. W. Norton & Company',['Economics','Finance','Financial crises']),
+  textbook(75,'research-methods-in-psychology-3rd-american-edition','9781999198107','Research Methods in Psychology',['Carrie Cuttler','Rajiv S. Jhangiani','Dana C. Leighton'],2019,'Kwantlen Polytechnic University',['Psychology','Research methods']),
+  paper('W2144981148','10.1371/journal.pmed.0020124','Why Most Published Research Findings Are False',['John P. A. Ioannidis'],2005,'PLOS Medicine',['Medicine','Statistics','Research methods'],['PMID:16060722'],'https://journals.plos.org/plosmedicine/article/file?id=10.1371/journal.pmed.0020124&type=printable'),
+  book('OL1966488W','9780198788607','The Selfish Gene','Richard Dawkins',1976,'Oxford University Press',['Evolution','Genetics','Biology']),
+  textbook(137,'managerial-accounting','9781453345290','Managerial Accounting',['Kurt Heisinger','Joe Hoyle'],2012,'Saylor Foundation',['Business','Accounting','Finance'],'https://resources.saylor.org/wwwresources/archived/site/textbooks/Managerial%20Accounting.pdf'),
+  paper('W2919115771','10.1038/nature14539','Deep learning',['Yann LeCun','Yoshua Bengio','Geoffrey E. Hinton'],2015,'Nature',['Neural networks','Computer science','Artificial intelligence','Machine learning'],['PMID:26017442'],'https://hal.science/hal-04206682v1/file/Lecun2015.pdf'),
+  book('OL17930368W','9780735211292','Atomic Habits','James Clear',2018,'Avery',['Behavior','Psychology','Personal growth']),
+  textbook(390,'astronomy','9781951693503','Astronomy',['Andrew Fraknoi','David Morrison','Sidney C. Wolff'],2022,'OpenStax',['Astronomy','Space science']),
+  paper('W2126466006','10.1038/171737a0','Molecular Structure of Nucleic Acids: A Structure for Deoxyribose Nucleic Acid',['James D. Watson','Francis H. C. Crick'],1953,'Nature',['Biology','DNA','Genetics'],['PMID:13054692']),
+  book('OL76827W','9780226763743','The Wealth of Nations','Adam Smith',1776,'University of Chicago Press',['Economics','Markets','History'],true),
+  textbook(196,'introductory-statistics-2013','9781961584327','Introductory Statistics',['Barbara Illowsky','Susan Dean'],2023,'OpenStax',['Statistics','Mathematics','Data science']),
+  paper('W2949650786','10.48550/arxiv.1512.03385','Deep Residual Learning for Image Recognition',['Kaiming He','Xiangyu Zhang','Shaoqing Ren','Jian Sun'],2015,'arXiv',['Computer science','Computer vision','Machine learning'],['arXiv:1512.03385'],'https://arxiv.org/pdf/1512.03385'),
+  book('OL515051W','9780141880983','On the Origin of Species','Charles Darwin',1859,'Penguin',['Biology','Evolution','Natural history'],true),
+  textbook(61,'college-physics','9781951693602','College Physics',['Paul Peter Urone','Roger Hinrichs'],2022,'OpenStax',['Physics','Science']),
+  paper('W2752617332','10.1016/0304-405x(76)90026-x','Theory of the firm: Managerial behavior, agency costs and ownership structure',['Michael C. Jensen','William H. Meckling'],1976,'Journal of Financial Economics',['Finance','Economics','Corporate governance'],[]),
+]
+
+type Row = Record<string,unknown>
+const row = (v:unknown): Row => v && typeof v==='object' ? v as Row : {}
+const list = (v:unknown):unknown[] => Array.isArray(v) ? v : []
+const rows = (v:unknown) => list(v).map(row)
+const plain = (v:unknown, limit=200) => typeof v==='string'
+  ? v.replace(/<[^>]{1,500}>/g,' ').replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&nbsp;|[\x00-\x1f\s]+/g,' ').trim().slice(0,limit) : ''
+const strings = (v:unknown) => list(v).map(x=>plain(x)).filter(Boolean)
+const norm = (s:string) => s.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()
+const words = (s?:string) => (s||'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()
+const digitYear = (value:unknown) => /^\d{1,4}$/.test(String(value)) && Number(value)>0 ? Number(value) : undefined
+const languages:Record<string,string> = {en:'eng', es:'spa', de:'ger', fr:'fre', it:'ita', pt:'por', ja:'jpn', zh:'chi', ru:'rus', ar:'ara', hi:'hin', ko:'kor', nl:'dut', pl:'pol', sv:'swe', tr:'tur', he:'heb', uk:'ukr'}
+function language(value:unknown) {
+  const code = plain(value).toLowerCase()
+  return /^[a-z]{2}$/.test(code) ? code : Object.keys(languages).find(k=>languages[k]===code)
+}
+function httpsUrl(value:unknown) {
+  if(typeof value !== 'string' || value.length > 1800) return
+  try {
+    const url = new URL(value)
+    if(url.protocol!=='https:' || url.username || url.password) return
+    if(url.searchParams.has('_gl')) url.searchParams.delete('_gl')
+    return url.href
+  } catch { return }
+}
+
+function lookup(q:string, suggest:boolean) {
+  const s=q.trim().replace(/^https?:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/(\d+)\/?$/i,'PMID:$1')
+    .replace(/^https?:\/\/(?:dx\.)?(?:doi\.org|openalex\.org|openlibrary\.org\/(?:works|books)|arxiv\.org\/(?:abs|pdf))\//i,'')
+    .replace(/^(?:doi|openalex|olid|arxiv)\s*:\s*/i,'').replace(/\.pdf$/i,'')
+  const isbn=s.replace(/^isbn(?:-?1[03])?[\s:]+/i,'').replace(/[\s‐‑–-]/g,'').toUpperCase()
+  if(isbnRE.test(isbn) || (/^\d{3,12}$/.test(isbn) && (suggest || /^97[89]/.test(isbn) || /^isbn/i.test(q)))) return {type:'isbn', value:isbn}
+  if(/^OL\d+[WM]$/i.test(s)) return {type:'olid',value:s.toUpperCase()}
+  if(/^W\d+$/i.test(s)) return {type:'openalex',value:s.toUpperCase()}
+  const numeric = /^(pmid|pmc|pmcid|otl|oclc|lccn)\s*[:#]?\s*(?:PMC)?(\d+)$/i.exec(s)
+  if(numeric) return {type:numeric[1].toLowerCase().replace(/^pmc$/,'pmcid'),value:numeric[2]}
+  if(arxivRE.test(s)) return {type:'arxiv',value:s.replace(/v\d+$/i,'')}
+  if(/^10\.\d{4,9}\/[^\s|,]+$/i.test(s) || (suggest && /^10\.\d{4,9}\/?$/.test(s))) return {type:'doi',value:s.toLowerCase()}
+  return {type:'text',value:q}
+}
+type Query = SearchInput & { page:number; key:ReturnType<typeof lookup> }
+type Page = {items:Work[]; more:boolean}
+const empty:Page = {items:[],more:false}
+function matches(w:Work,i:Query) {
+  const has = (s:string,term?:string) => !term || norm(s).includes(norm(term))
+  return (!i.kind || w.kind===i.kind) && (!i.source || w.source===i.source) &&
+    (!i.language || w.language===i.language) && (!i.open || w.open) && (!i.pdf || !!w.pdf) &&
+    (!i.yearFrom || (w.year??0)>=i.yearFrom) && (!i.yearTo || (w.year??Infinity)<=i.yearTo) &&
+    has(w.authors.join(' '),i.author) && has(w.publisher||'',i.publisher) && has([w.title,...w.subjects].join(' '),i.subject)
+}
+function localMatch(w:Work,q:Query) {
+  const term = norm(q.key.value)
+  if(!term) return !q.q
+  if(q.key.type==='isbn') return w.isbn?.startsWith(term)
+  if(q.key.type==='doi') return q.suggest ? w.doi?.startsWith(q.key.value) : w.doi===q.key.value
+  const ids = [w.doi,w.isbn,...w.identifiers||[]].filter(Boolean).join(' ')
+  if(q.key.type!=='text'){
+    const prefix=['openalex','olid'].includes(q.key.type)?'':q.key.type+':'
+    return w.identifiers?.some(id=>norm(id)===norm(prefix+q.key.value))
+  }
+  const text=norm([w.title,...w.authors,w.publisher,...w.subjects,ids].join(' '))
+  return term.split(' ').every(token=>text.includes(token))
+}
+
+// Only these fixed catalog endpoints receive search terms. Never fetch publisher URLs.
+async function request(base:string,params:Record<string,string>,i:Query):Promise<Row> {
+  const url = new URL(base)
+  url.search = new URLSearchParams(params).toString()
+  const res = await fetch(url,{headers:{accept:'application/json','user-agent':'Alexandria/1.0 (personal research catalog)'},signal:AbortSignal.timeout(i.suggest ? 2200 : 6500),redirect:'error'})
+  if(res.status===404) return {}
+  if(!res.ok) throw new Error(String(res.status))
+  return row(await res.json())
+}
+
+// The general-purpose catalog mixes novels and scholarship. Require a positive
+// subject signal and drop mixed fiction tags even on exact identifier searches.
+const educational = /\b(?:textbooks?|text books?|open educational resources?|study guides?|coursebooks?)\b/i
+const factual = /\b(?:non[- ]?fiction|biograph\w*|autobiograph\w*|memoirs?|histor\w+|scien\w+|mathematics|math|statistics|probability|calcul\w+|algebra|geometry|chemistry|biology|physics|geography|geology|anthropology|philosophy|sociology|psychology|self.help|self.improvement|personal growth|engineering|technology|comput\w+|programming|software|economic\w*|business|finance|financial|management|accounting|law|legal|government|politic\w*|diplomacy|medicine|medical|health|anatomy|nursing|environment\w*|education|research|study and teaching|reference|encyclop\w+|dictionar\w+|manuals?|handbooks?|guides?|essays?|interviews?|journalism|religion|theology|spirituality|travel|cooking|cookbooks?|sports|art|music|design|architecture|photography|linguistics|rhetoric|criticism|culture|evolution|genetics|natural history|astronomy|cosmology|civilization|warfare|marketing|entrepreneur\w*|leadership|invest\w+|agriculture|industry|industries|commerce|real estate|public policy)\b/i
+const imaginative = /\b(?:fiction|novels?|short stories|fantasy|romance fiction|poetry|comic books|fairy tales|manga|thrillers?)\b/i
+
+async function openLibrary(i:Query):Promise<Page> {
+  const {type,value}=i.key
+  const clauses:string[]=[]
+  if(type==='isbn') clauses.push('isbn:'+value+(isbnRE.test(value)?'':'*'))
+  else if(type==='olid') clauses.push(value.endsWith('W')?'key:/works/'+value:'edition_key:'+value)
+  else if(type==='lccn' || type==='oclc') clauses.push(type+':'+value)
+  else if(type==='text' && words(i.q)) clauses.push(i.suggest ? 'title:('+words(i.q)+'*)' : '('+words(i.q)+')')
+  if(i.kind==='textbook') clauses.push('subject:textbooks')
+  if(i.author) clauses.push('author:('+words(i.author)+')')
+  if(i.publisher) clauses.push('publisher:('+words(i.publisher)+')')
+  if(i.subject) clauses.push('subject:('+words(i.subject)+')')
+  if(!clauses.length) clauses.push('subject:nonfiction')
+  if(i.language && languages[i.language]) clauses.push('language:'+languages[i.language])
+  if(i.open) clauses.push('ebook_access:public')
+  if(i.yearFrom || i.yearTo) clauses.push('first_publish_year:['+(i.yearFrom||'*')+' TO '+(i.yearTo||'*')+']')
+  if(type==='text') clauses.push('-subject:fiction')
+  const size=i.suggest?10:20
+  const params:Record<string,string> = {
+    q:clauses.join(' AND '),fields:'key,title,author_name,subject,first_publish_year,publisher,language,isbn,ebook_access,cover_i,oclc,lccn',
+    page:String(i.page),limit:String(size),lang:i.language||'en'
+  }
+  if(i.sort==='newest' || i.sort==='oldest') params.sort=i.sort==='newest'?'new':'old'
+  const data=await request('https://openlibrary.org/search.json',params,i)
+  const items:Work[]=[]
+  for(const r of rows(data.docs)) {
+    const key = plain(r.key).match(/^\/works\/(OL\d+[WM])$/)?.[1]
+    const title = plain(r.title,1000)
+    if(!key || !title) continue
+    const tags=strings(r.subject)
+    if(tags.some(s=>imaginative.test(s.replace(/non[- ]fiction/ig,''))) || /:\s*a novel\b/i.test(title)) continue
+    const textbook = tags.some(s=>educational.test(s))
+    if(!textbook && !tags.some(s=>factual.test(s))) continue
+    const isbns=strings(r.isbn).filter(s=>isbnRE.test(s))
+    const isbn=(type==='isbn' && isbns.find(x=>x.startsWith(value))) || isbns.find(x=>x.startsWith('978')) || isbns[0]
+    const publishers=strings(r.publisher)
+    const langs=strings(r.language).map(language).filter(Boolean)
+    const identifiers=[key,...(type==='olid' && value!==key?[value]:[]), ...strings(r.oclc).slice(0,2).map(x=>'OCLC:'+x),...strings(r.lccn).slice(0,2).map(x=>'LCCN:'+x),...isbns.filter(x=>x!==isbn)]
+    items.push({id:'ol:'+key,kind:textbook?'textbook':'nonfiction',title,authors:strings(r.author_name).slice(0,60),
+      year:digitYear(r.first_publish_year), publisher:publishers.find(s=>i.publisher && norm(s).includes(norm(i.publisher))) || publishers[0],
+      source:OL,url:'https://openlibrary.org/'+(key.endsWith('W')?'works/':'books/')+key,open:r.ebook_access==='public',
+      isbn,identifiers:identifiers.slice(0,40),language:langs.includes(i.language||'en')?i.language||'en':langs[0],
+      subjects:tags.filter(s=>!s.includes(':') && !s.includes('->')).slice(0,80),
+      cover:typeof r.cover_i==='number' && r.cover_i>0?'https://covers.openlibrary.org/b/id/'+r.cover_i+'-M.jpg':undefined})
+  }
+  return {items,more:Number(data.numFound)>i.page*size}
+}
+
+async function openTextbooks(i:Query):Promise<Page> {
+  const direct=i.key.type==='otl'
+  const term=i.key.type==='isbn'?i.key.value:i.q || i.subject || i.author || i.publisher || ''
+  const data=await request(direct?otl+'/'+i.key.value+'.json':otl+'.json',direct?{}:{page:String(i.page),q:term},i)
+  const items:Work[]=[]
+  for(const r of direct?[row(data.data)]:rows(data.data)){
+    const key = String(r.id)
+    const title = plain(r.title,1000)
+    const url=httpsUrl(r.url)
+    if(!/^\d+$/.test(key) || !title || !url?.startsWith(otl+'/')) continue
+    const authors=rows(r.contributors).map(a=>strings([a.first_name,a.middle_name,a.last_name]).join(' ')).filter(a=>a && a!=='Contributing Authors')
+    const pdf=rows(r.formats).filter(f=>f.type==='PDF').map(f=>httpsUrl(f.url)).find(url=>url && /\.pdf(?:[?#]|$)/i.test(url))
+    const isbns=strings([r.isbn13,r.isbn10]).filter(x=>isbnRE.test(x))
+    if(i.key.type==='isbn' && !isbns.some(x=>x.startsWith(i.key.value))) continue
+    items.push({id:'otl:'+key,kind:'textbook',source:OTL,title,authors:authors.slice(0,60),publisher:plain(rows(r.publishers)[0]?.name)||undefined,
+      url,open:true,pdf,year:digitYear(r.copyright_year),language:language(r.language),isbn:isbns[0],
+      identifiers:['OTL:'+key,...isbns.slice(1)],subjects:rows(r.subjects).map(s=>plain(s.name)).filter(Boolean).slice(0,80),
+      description:plain(r.description,2500)||undefined})
+  }
+  return {items,more:!direct && i.page < Number(row(data.links).total_pages)}
+}
+
+function doiOf(value:unknown) {
+  const doi=plain(value,240).replace(/^https?:\/\/(?:dx\.)?doi\.org\//i,'').toLowerCase()
+  return /^10\.\d{4,9}\/\S+$/.test(doi)?doi:undefined
+}
+
+async function openAlex(i:Query):Promise<Page> {
+  const {type,value}=i.key
+  const arxiv=i.source===AR || (type==='arxiv' && !i.source)
+  const filter=['type:article|review|conference-paper|preprint']
+  if(type==='doi') filter.push((i.suggest?'doi_starts_with:':'doi:')+value)
+  if(type==='arxiv') filter.push('doi:10.48550/arxiv.'+value)
+  else if(arxiv) filter.push('doi_starts_with:10.48550/arxiv.')
+  if(type==='openalex'||type==='pmid') filter.push(type+':'+value)
+  if(type==='pmcid') filter.push('pmcid:PMC'+value)
+  if(i.author) filter.push('raw_author_name.search:'+words(i.author))
+  if(i.language) filter.push('language:'+i.language)
+  if(i.yearFrom||i.yearTo) filter.push('publication_year:'+(i.yearFrom||'')+'-'+(i.yearTo||''))
+  if(i.open || i.pdf) filter.push('is_oa:true')
+  if(i.pdf && !arxiv) filter.push('has_pdf_url:true')
+  const suggest=i.suggest && type==='text' && !i.open && !i.pdf && !i.yearFrom && !i.yearTo && !i.publisher && !i.language && !i.author && !i.subject
+  if(!suggest && type==='text' && words(i.q)) filter.push('title.search:'+words(i.q))
+  if(i.subject) filter.push('title_and_abstract.search:'+words(i.subject))
+  const size=i.suggest?8:15
+  // Autocomplete is designed for partial titles but omits year, publication
+  // type and access data. Resolve its work IDs in a single metadata request.
+  let suggestions:string[]=[]
+  if(suggest){
+    const result=await request('https://api.openalex.org/autocomplete/works',{q:i.q,filter:filter.join(',')},i)
+    suggestions=rows(result.results).map(r=>plain(r.id).split('/').pop()||'').filter(s=>/^W\d+$/.test(s))
+    if(!suggestions.length) return empty
+    filter.push('openalex:'+suggestions.join('|'))
+  }
+  if(i.publisher && !arxiv && type==='text'){
+    const journals=await request('https://api.openalex.org/autocomplete/sources',{q:i.publisher},i)
+    const journalIds=rows(journals.results).filter(x=>norm(plain(x.display_name)).includes(norm(i.publisher!)))
+      .map(x=>plain(x.id).split('/').pop()).filter(id=>id && /^S\d+$/.test(id))
+    if(journalIds.length) filter.push('primary_location.source.id:'+journalIds.join('|'))
+    else {
+      const publishers=await request('https://api.openalex.org/autocomplete/publishers',{q:i.publisher},i)
+      const ids=rows(publishers.results).map(x=>plain(x.id).split('/').pop()).filter(id=>id && /^P\d+$/.test(id))
+      if(ids.length) filter.push('primary_location.source.host_organization_lineage:'+ids.join('|'))
+    }
+  }
+  const params:Record<string,string>={
+    page:String(i.page), per_page:String(size),
+    select:'id,title,publication_year,open_access,primary_location,best_oa_location,authorships,doi,primary_topic,type,language,ids'
+  }
+  params.filter=filter.join(',')
+  if(!suggest && (i.sort==='newest' || i.sort==='oldest')) params.sort='publication_year:'+(i.sort==='newest'?'desc':'asc')
+  let data=await request('https://api.openalex.org/works',params,i)
+  if(!i.suggest && type==='text' && !i.author && /^[\p{L}' .-]{3,70}$/u.test(i.q) && row(data.meta).count===0) {
+    params.filter=filter.map(s=>s.replace(/^title\.search:/,'raw_author_name.search:')).join(',')
+    data=await request('https://api.openalex.org/works',params,i)
+  }
+  const items:Work[]=[]
+  const records=rows(data.results)
+  if(suggest) records.sort((a,b)=>suggestions.indexOf(plain(a.id).split('/').pop()!)-suggestions.indexOf(plain(b.id).split('/').pop()!))
+  for(const r of records) {
+    const key=plain(r.id).match(/\/(W\d+)$/)?.[1]
+    const title=plain(r.title||r.display_name,1000)
+    if(!key || !title) continue
+    const doi=doiOf(r.doi||r.external_id)
+    const arxivId=type==='arxiv'?value:doi?.startsWith('10.48550/arxiv.')?doi.slice(15):''
+    const preprint=arxivRE.test(arxivId)
+    const oa=row(r.best_oa_location)
+    const journal=row(row(r.primary_location).source)
+    const pdf=preprint?'https://arxiv.org/pdf/'+arxivId:httpsUrl(oa.pdf_url)
+    const url=preprint?'https://arxiv.org/abs/'+arxivId:httpsUrl(oa.landing_page_url) || httpsUrl(row(r.open_access).oa_url) || (doi?'https://doi.org/'+doi:'https://openalex.org/'+key)
+    const topic=row(r.primary_topic)
+    const pmid=plain(row(r.ids).pmid).split('/').filter(Boolean).at(-1)
+    const identifiers=[key,...(preprint?['arXiv:'+arxivId]:[]),...(pmid?['PMID:'+pmid]:[]),...(type==='pmcid'?['PMC'+value]:[])]
+    const authors=rows(r.authorships).map(a=>plain(row(a.author).display_name||a.raw_author_name)).filter(Boolean)
+    const host=plain(journal.host_organization_name)
+    const publisher=i.publisher && norm(host).includes(norm(i.publisher)) ? host : plain(journal.display_name)||host||undefined
+    items.push({id:doi?'doi:'+doi:'oa:'+key,title,authors:authors.slice(0,60),kind:'paper',source:arxiv?AR:OA,
+      year:digitYear(r.publication_year),publisher:arxiv?AR:publisher,
+      subjects:strings([topic.display_name,row(topic.subfield).display_name,row(topic.field).display_name]),
+      language:language(r.language),doi,identifiers,url,pdf,open:preprint || !!pdf || row(r.open_access).is_oa===true})
+  }
+  return {items,more:Number(row(data.meta).count)>size*i.page}
+}
+
+async function crossref(i:Query):Promise<Page> {
+  const size=12
+  const filters=['type:journal-article','type:proceedings-article']
+  if(i.yearFrom) filters.push('from-pub-date:'+i.yearFrom)
+  if(i.yearTo) filters.push('until-pub-date:'+i.yearTo)
+  if(i.key.type==='doi') filters.push('doi:'+i.key.value)
+  const params:Record<string,string>={filter:filters.join(','),rows:String(size),offset:String(size*(i.page-1))}
+  if(i.key.type==='text' && (i.q || i.subject)) params['query.title']=[i.q,i.subject].filter(Boolean).join(' ')
+  if(i.author) params['query.author']=i.author
+  if(i.publisher) params['query.container-title']=i.publisher
+  if(!i.language) params.select='DOI,title,published,author,container-title,subject,publisher,type,ISSN'
+  if(i.sort==='newest' || i.sort==='oldest') {
+    params.sort='published'
+    params.order=i.sort==='newest'?'desc':'asc'
+  }
+  const data=row((await request('https://api.crossref.org/works',params,i)).message)
+  const items:Work[]=[]
+  for(const r of rows(data.items)){
+    const title=plain(list(r.title)[0],1000)
+    const doi=doiOf(r.DOI)
+    if(!title || !doi || (r.type!=='journal-article' && r.type!=='proceedings-article')) continue
+    const authors=rows(r.author).map(a=>strings([a.given,a.family]).join(' ') || plain(a.name)).filter(Boolean)
+    const journal=strings(r['container-title'])[0]
+    const publisher=plain(r.publisher)
+    const year=digitYear(list(list(row(r.published)['date-parts'])[0])[0])
+    items.push({id:'doi:'+doi,doi,title,authors:authors.slice(0,60),kind:'paper',source:CR,year,
+      url:'https://doi.org/'+doi,open:false,publisher:i.publisher && norm(publisher).includes(norm(i.publisher)) ? publisher : journal||publisher||undefined,
+      subjects:strings(r.subject).slice(0,80),language:language(r.language),identifiers:strings(r.ISSN).slice(0,5).map(x=>'ISSN:'+x)})
+  }
+  return {items,more:Number(data['total-results'])>size*i.page}
+}
+
+// Share identical in-flight requests and keep a small, short-lived memory cache.
+// No queries or results are written to disk, and failures are never cached.
+const cache=new Map<string,{expires:number; pending:Promise<Page>}>()
+let lastLibrary = 0
+function cached(source:string,i:Query,get:(q:Query)=>Promise<Page>):Promise<Page> {
+  const id=source+JSON.stringify(i)
+  const hit=cache.get(id)
+  if(hit && hit.expires>Date.now()) return hit.pending
+  if(cache.size>=96) cache.delete(cache.keys().next().value!)
+  const pending=(async()=>{
+    if(source===OL){
+      const now=Date.now()
+      const wait=Math.max(0,lastLibrary+1010-now)
+      if(wait>1800) throw new Error('429')
+      lastLibrary=now+wait
+      if(wait) await new Promise(resolve=>setTimeout(resolve,wait))
+    }
+    return get(i)
+  })().catch(err=>{cache.delete(id);throw err})
+  cache.set(id,{expires:Date.now()+1000*(i.suggest?30:300),pending})
+  return pending
+}
+
+function sources(i:Query) {
+  const jobs: Array<[string,(input:Query)=>Promise<Page>]> = []
+  const add=(name:string,f:(input:Query)=>Promise<Page>)=>{
+    if(!i.source || i.source===name) jobs.push([name,f])
+  }
+  const type=i.key.type
+  if(i.kind!=='paper'){
+    if(!i.pdf && ['text','isbn','olid','oclc','lccn'].includes(type)) add(OL,openLibrary)
+    if(i.kind!=='nonfiction' && ['text','isbn','otl'].includes(type) &&
+       (!i.suggest || !!i.source || i.kind==='textbook' || (type==='isbn' && i.key.value.length>=7) || type==='otl')) add(OTL,openTextbooks)
+  }
+  if((!i.kind || i.kind==='paper') && ['text','doi','openalex','arxiv','pmid','pmcid'].includes(type)){
+    add(i.source===AR || (type==='arxiv' && !i.source) ? AR : OA,openAlex)
+    if(i.source===CR && !i.open && !i.pdf && ['text','doi'].includes(type)) add(CR,crossref)
+  }
+  return jobs
+}
+
+function rank(items:Work[],i:Query) {
+  const term=norm(i.q)
+  const seen=new Set<string>()
+  function score(w:Work) {
+    const title=norm(w.title)
+    if(!term) return 0
+    if(title===term) return 5
+    if(title.startsWith(term+' ')) return 4
+    if(title.startsWith(term)) return 3
+    if(title.includes(term)) return 2
+    return term.split(' ').every(t=>title.includes(t))?1:0
+  }
+  const works=items.filter(w=>{
+    const keys=[w.id,...(w.isbn?['isbn:'+w.isbn]:[])]
+    if(keys.some(k=>seen.has(k))) return false
+    keys.forEach(k=>seen.add(k))
+    return true
+  })
+  if(i.sort==='title') return works.sort((a,b)=>a.title.localeCompare(b.title))
+  if(i.sort==='newest') return works.sort((a,b)=>(b.year??0)-(a.year??0))
+  if(i.sort==='oldest') return works.sort((a,b)=>(a.year??Infinity)-(b.year??Infinity))
+  return works.sort((a,b)=>score(b)-score(a))
+}
+
+export async function search(input:SearchInput):Promise<Results>{
+  const q=input.q.trim()
+  const i:Query={...input,q,page:input.suggest?1:input.page||1,key:lookup(q,!!input.suggest)}
+  const local=picks.filter(w=>matches(w,i) && localMatch(w,i))
+  const curated=!q && !i.source && !i.author && !i.subject && !i.publisher && !i.language && !i.yearFrom && !i.yearTo && !i.open && !i.pdf
+  if(curated || (i.suggest && q.length<3)){
+    const items=i.page===1 && (!i.suggest || q.length>=2) ? rank(local,i) : []
+    return {items:i.suggest?items.slice(0,7):items,warnings:[],more:false}
+  }
+  const jobs=sources(i)
+  const results=await Promise.allSettled(jobs.map(([name,get])=>cached(name,i,get)))
+  const alex=results[jobs.findIndex(([name])=>name===OA)]
+  if(alex && !i.source && !i.open && !i.pdf && ['text','doi'].includes(i.key.type) &&
+     (alex.status==='rejected' || (!i.suggest && !alex.value.items.length && !alex.value.more && i.page===1))) {
+    jobs.push([CR,crossref])
+    results.push(...await Promise.allSettled([cached(CR,i,crossref)]))
+  }
+  const warnings:string[]=[]
+  const groups:Work[][]=[]
+  let more=false
+  results.forEach((result,n)=>{
+    if(result.status==='rejected'){
+      const reason=result.reason?.message==='429'?' reached its request limit. Please try later.':' is currently unavailable.'
+      warnings.push(jobs[n][0]+reason)
+    } else {
+      more ||= result.value.more
+      groups.push(result.value.items.filter(w=>matches(w,i) && (i.page===1 || !local.some(x=>x.id===w.id))))
+    }
+  })
+  // Interleave to avoid burying smaller catalogs, then prioritize exact title matches.
+  const items=i.page===1 ? [...local] : []
+  for(let n=0;groups.some(group=>n<group.length);n++)
+    for(const group of groups) if(group[n]) items.push(group[n])
+  const ranked=rank(items,i)
+  return {items:i.suggest?ranked.slice(0,7):ranked,more:!i.suggest && more,warnings}
+}
+
