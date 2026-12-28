@@ -2,6 +2,8 @@ import {z} from 'zod'
 import {randomUUID} from 'node:crypto'
 import {authenticate,session,limit,denied,Problem,text,email,phone} from './auth.js'
 import {read,write,quoteKeys,Conflict} from './store.js'
+import {indexSummary} from './book-index.js'
+import {catalogForReader,withEditions,editions} from './editions.js'
 import {search} from './catalog.js'
 import {models,collections,type Quote,type Entry} from '../src/types.js'
 
@@ -9,7 +11,7 @@ const kind=z.enum(['nonfiction','textbook','paper'])
 const opt=z.string().trim().max(80).optional()
 const year=z.number().int().min(1).max(9999).optional()
 const cursor=z.string().min(1).max(2048).optional()
-const query=z.object({cursors:z.object({books:cursor,papers:cursor,arxiv:cursor}).optional(),q:z.string().trim().max(160).default(''),kind:kind.optional(),source:opt,language:opt,author:opt,publisher:opt,subject:opt,yearFrom:year,yearTo:year,open:z.boolean().optional(),pdf:z.boolean().optional(),page:z.number().int().min(1).max(4000000).optional(),suggest:z.boolean().optional(),sort:z.enum(['newest','oldest','title','relevance']).optional()})
+const query=z.object({cursors:z.object({books:cursor,papers:cursor,arxiv:cursor,pmc:cursor}).optional(),q:z.string().trim().max(160).default(''),kind:kind.optional(),source:opt,language:opt,author:opt,publisher:opt,subject:opt,yearFrom:year,yearTo:year,open:z.boolean().optional(),pdf:z.boolean().optional(),page:z.number().int().min(1).max(4000000).optional(),suggest:z.boolean().optional(),sort:z.enum(['newest','oldest','title','relevance']).optional()})
 const link=z.string().max(4096).url().regex(/^https:\/\//i)
 const book=z.object({id:text(256),title:text(1000),kind,authors:z.array(text(450)).max(60),source:text(),url:link,open:z.boolean(),pdf:link.optional(),cover:link.optional(),year:z.number().int().optional(),language:opt,subjects:z.array(text(400)).max(80),publisher:z.string().max(1000).optional(),isbn:opt,doi:z.string().max(350).optional(),identifiers:z.array(text(500)).max(40).optional(),description:z.string().max(6000).optional()})
 const entry=z.object({work:book,notes:z.string().max(10000),status:z.enum(['Reading','Want to read','Finished']),savedAt:z.string().datetime()})
@@ -26,7 +28,7 @@ export async function desk(req:Request,ip:string){
   const raw=await req.text()
   if(raw.length>80000)throw new Problem(413,'Please shorten your submission.')
   const {action,data}=z.object({action:text(32),data:z.unknown()}).parse(JSON.parse(raw))
-  const shelf=async(id:string)=>(await read<Entry[]>('shelves/'+id))?.value||[]
+  const shelf=async(id:string)=>withEditions((await read<Entry[]>('shelves/'+id))?.value||[])
   if(action==='register'||action==='login'){
    await limit('auth:'+ip,20,600000,true)
    if(action==='register')await limit('register:'+ip,5,3600000,true)
@@ -41,7 +43,11 @@ export async function desk(req:Request,ip:string){
   if(!auth)throw denied()
   const {id,user}=auth
   await limit('reader:'+id,120,60000)
-  if(action==='search')return json(await search(query.parse(data)))
+  if(action==='coverage'){
+    const [index,files]=await Promise.all([indexSummary(),editions()])
+    return json({index,copies:files.size})
+  }
+  if(action==='search')return json(await catalogForReader(query.parse(data), z.object({direct:z.boolean().optional()}).parse(data).direct,search))
   if(action==='change'){
     await limit('change:'+id,5,600000,true)
     await auth.change(data)
@@ -55,7 +61,7 @@ export async function desk(req:Request,ip:string){
    if(next)items.unshift(next)
    if(Buffer.byteLength(JSON.stringify(items))>3000000)throw new Problem(413,'Your bookshelf is full. Export and remove older titles first.')
    await write(path,items,row?.version)
-   return json({entries:items})
+   return json({entries:await withEditions(items)})
   }
   if(action==='quote'){
    const details=quote.parse(data)

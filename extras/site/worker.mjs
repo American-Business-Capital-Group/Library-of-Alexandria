@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer'
 import { desk } from '../../server/desk.ts'
+import {reader} from './reader.mjs'
 import { withBindings } from './store.mjs'
 import { assets, headers } from 'site-assets'
 
@@ -41,6 +42,8 @@ function rangedAsset(request, name, mime, data, etag) {
 export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname
+    const pdf=/^\/library\/files\/([a-f0-9]{64})\.pdf$/.exec(path)
+    if(pdf) return withBindings(env,()=>reader(request,pdf[1]))
     if (path === '/api/desk') {
       if (Number(request.headers.get('content-length')) > 320000) {
         return Response.json({ error: 'Please shorten your submission.' }, { status: 413 })

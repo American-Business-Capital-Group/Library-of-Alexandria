@@ -1,3 +1,4 @@
+.la-library .la-archive-note { margin: .45rem 0 0; font-size: .8rem; color: #77602f; }
 .la-library {
   --la-deep: #765023;
   --la-paper: rgba(255, 255, 255, .76);
@@ -460,3 +461,11 @@
  .la-pages form input {width:56px;appearance:textfield}
  .la-library .la-toolbar span,.la-library .la-pages span {font-size:13px}
 }
+
+.la-library .la-credit {margin: 1rem 0; line-height:1.6; font-size: .85rem; color:var(--ink)}
+.la-credit a {text-decoration: underline;}
+.la-editions {display:flex;align-items:center;flex-wrap:wrap;gap:6px 20px}
+.la-editions button {display:inline-flex;align-items:center;gap:6px;padding:5px 0;color:var(--la-deep);font-weight:600;font-size:13px;background:none;border:0;cursor:pointer}
+.la-editions svg {width:16px;height:16px}
+.la-editions button:hover {text-decoration:underline;text-underline-offset:4px}
+@container(max-width: 680px){.la-editions {gap:4px 14px}.la-editions button{font-size:12px}}

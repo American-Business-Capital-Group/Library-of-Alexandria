@@ -9,7 +9,7 @@ const abcg='https://abc-angels.com'
 export const route=()=>window.location.pathname.replace(/\/+$/,'')||'/'
 const links=[['/','Home'],['/about','About'],['/download','Download']]
 export function Footer(){
- return <footer><span>{title} v1.03</span> · Artificial Intelligence Designed Exclusively by the <a href={abcg} target="_blank" rel="noreferrer">American Business Capital Group, Inc.</a> © 2026 All Rights Reserved</footer>
+ return <footer><span>{title} v1.04</span> · Artificial Intelligence Designed Exclusively by the <a href={abcg} target="_blank" rel="noreferrer">American Business Capital Group, Inc.</a> © 2026 All Rights Reserved</footer>
 }
 
 function Header({path}:{path:string}){
@@ -85,7 +85,7 @@ function About(){
    <section><h2>Find a work</h2>
     <p>Browse nonfiction, textbooks and academic papers, or search by title, author, ISBN or DOI. Choose a source to see its catalog. Filter by subject, year, language, open access or PDF availability.</p>
     <p>Book records come from the Directory of Open Access Books, Open Textbook Library, OpenStax, Open Library and OpenAlex. For papers, the library searches OpenAlex, PubMed Central, arXiv and Crossref. A work can appear in several sources.</p>
-    <p>Open a work at its source. Some publishers require a subscription. You can save a record without downloading the whole text.</p>
+    <p>Choose Hosted books to read complete, licensed PDFs here. Other records lead to the original source, where some publishers require a subscription. You can save a record without downloading the whole text.</p>
    </section>
    <section><h2>Keep a private bookshelf</h2><p>Sign in to save books and papers, mark what you’re reading and add notes. Your shelf follows your account across the website and desktop apps.</p></section>
    <section><h2>Study with local AI</h2><p>Choose passages to send to a model running on your own computer. Local AI supports Prometheon text completion and Qwen3 questions and answers. Model files and setup are separate. The app does not train on your notes.</p></section>

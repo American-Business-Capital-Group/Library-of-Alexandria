@@ -7,7 +7,8 @@ import {
   LibraryBig, List, LoaderCircle, MessageSquareText, Orbit, Search, ShieldCheck, SlidersHorizontal,
   Telescope, Trash2, X,
 } from 'lucide-react'
-import { api } from './api'
+import {api} from './api'
+import { catalogSearch } from './discovery'
 import type { Entry, Kind, Results, SearchInput, Work } from './types'
 import './library.css'
 
@@ -31,6 +32,7 @@ const collectionTabs = [
 ] as const
 const kindLabel = { nonfiction: 'Nonfiction', textbook: 'Textbook', paper: 'Academic paper' }
 const sources: Record<string, Kind[]> = {
+  'Hosted books': ['nonfiction','textbook'],
   'Directory of Open Access Books': ['nonfiction'],
   'Open Library': ['nonfiction', 'textbook'],
   'Open Textbook Library': ['textbook'],
@@ -65,8 +67,8 @@ function searchShelf(entries: Entry[], { q, kind, source, author, subject, yearF
   const number = compact(q.replace(/^(isbn(-1[03])?|doi|arxiv)[\s:]+/i, ''))
   const found = entries.filter(({ work: w, notes, status: progress }) => {
     if ((status && status !== progress) || (kind && w.kind !== kind) ||
-        (source && source !== w.source) || (language && language !== w.language) ||
-        (open && !w.open) || (pdf && !w.pdf) ||
+        (source === 'Hosted books' ? !w.copy : source && source !== w.source) || (language && language !== w.language) ||
+        (open && !w.open) || (pdf && !w.pdf && !w.copy) ||
         (yearFrom && (!w.year || w.year < yearFrom)) || (yearTo && (!w.year || w.year > yearTo)) ||
         !normalize(w.authors.join(' ')).includes(normalize(author)) ||
         !normalize(w.publisher).includes(normalize(publisher)) ||
@@ -252,11 +254,15 @@ function Details({ work, entry, save, remove, ask, close }: Pick<Props, 'save' |
           <h2 id="la-work-title">{work.title}</h2>
           {work.authors.length > 0 && <p>{work.authors.join(', ')}</p>}
           <div className="la-controls">
-            {external(work.url) && <a className="la-btn la-primary" href={external(work.url)} target="_blank" rel="noopener noreferrer">{work.open || work.source==='PubMed Central' ? 'Read online' : 'View source'} <ExternalLink /></a>}
-            {external(work.pdf) && work.pdf !== work.url && <a className="la-btn" href={external(work.pdf)} target="_blank" rel="noopener noreferrer">Open PDF <ExternalLink /></a>}
+            {work.copy && <a className="la-btn la-primary" href={'/library/files/'+work.copy.sha256+'.pdf'} target="_blank" rel="noopener noreferrer">Read library PDF <BookOpen /></a>}
+            {external(work.url) && <a className="la-btn la-primary" href={external(work.url)} target="_blank" rel="noopener noreferrer">{!work.copy && !work.url.startsWith('https://openalex.org/') && (work.open || work.source==='PubMed Central') ? 'Read online' : 'View source'} <ExternalLink /></a>}
+            {!work.copy && external(work.pdf) && work.pdf !== work.url && <a className="la-btn" href={external(work.pdf)} target="_blank" rel="noopener noreferrer">Open PDF <ExternalLink /></a>}
           </div>
         </div>
       </div>
+      {work.copy && <p className="la-credit">{work.copy.pages.toLocaleString()} pages · {(work.copy.bytes/1e6).toFixed(1)} MB · Unmodified edition<br/>
+        {work.copy.credit} · <a href={work.copy.licenseUrl} target="_blank" rel="noreferrer">{work.copy.license}</a>
+        {external(work.copy.original) && <> · <a href={external(work.copy.original)} target="_blank" rel="noreferrer">Original PDF</a></>}</p>}
       <div className="la-controls la-cite">
         <button className="la-link" onClick={copy}><Clipboard />Copy citation</button>
         <button className="la-link" onClick={() => exportBibTeX([work])}><Download />BibTeX</button>
@@ -290,9 +296,20 @@ function Details({ work, entry, save, remove, ask, close }: Pick<Props, 'save' |
   </dialog>
 }
 
+type Coverage={index?:{count:number;version:string;complete:boolean};copies:number}
 const emptyResults: Results = { items: [], warnings: [], more: false }
 
 function Catalog({ shelf, entries, save, remove, ask }: Props) {
+  const [coverage,setCoverage]=useState<Coverage>()
+  useEffect(()=>{
+    if(shelf)return
+    const controller=new AbortController()
+    const refresh=()=>{if(!document.hidden)api<Coverage>('coverage',{},controller.signal)
+      .then(value=>{if(!controller.signal.aborted)setCoverage(value)}).catch(()=>{})}
+    refresh()
+    const timer=window.setInterval(refresh,120000)
+    return ()=>{window.clearInterval(timer);controller.abort()}
+  },[shelf])
   const [input, setInput] = useState('')
   const [query, setQuery] = useState('')
   const [kind, setKind] = useState<Kind>()
@@ -327,7 +344,7 @@ function Catalog({ shelf, entries, save, remove, ask }: Props) {
     setBusy(true)
     setResults(emptyResults)
     setError('')
-    api<Results>('search', params, controller.signal).then(data => {
+    catalogSearch(params, controller.signal).then(data => {
       if (!controller.signal.aborted) setResults(data)
     }).catch(e => {
       if (!controller.signal.aborted) setError(errorText(e))
@@ -349,7 +366,7 @@ function Catalog({ shelf, entries, save, remove, ask }: Props) {
     }
     const controller = new AbortController()
     const timer = window.setTimeout(() => {
-      api<Results>('search', request, controller.signal).then(data => {
+      catalogSearch(request, controller.signal).then(data => {
         if (!controller.signal.aborted) setSuggestions(data.items.slice(0, 7))
       }).catch(() => { /* Full search handles connectivity errors. */ })
     }, 350)
@@ -366,7 +383,7 @@ function Catalog({ shelf, entries, save, remove, ask }: Props) {
     setPage(1)
     setFocus(false)
     setMessage('')
-    if (query === next && page === 1 && error) setRetry(r => r + 1)
+    if (query === next && page === 1 && (error || results.warnings.length || results.archive)) setRetry(r => r + 1)
   }
   function selectSuggestion(work: Work) {
     inputRef.current?.blur()
@@ -405,7 +422,7 @@ function Catalog({ shelf, entries, save, remove, ask }: Props) {
 
   const dropdown = focus && suggestions.length > 0
   const sectionName = shelf ? 'Saved works' : query ? 'Search results' : 'Browse the catalog'
-  const perPage = filters.source === 'OpenStax' ? 16 :
+  const perPage = results.archive || filters.source === 'Hosted books' || filters.source === 'OpenStax' ? 16 :
     filters.source === 'Open Textbook Library' || (filters.source === 'Directory of Open Access Books' && !filters.language) ? 20 : 0
   const pages = !shelf && perPage && results.sourceTotal ? Math.ceil(results.sourceTotal / perPage) : 0
   const counts = !busy && !error && <span>{shown.length.toLocaleString()} {shown.length === 1 ? 'work' : 'works'}{!shelf && (results.more || page > 1) && ' on page ' + page.toLocaleString()}{!shelf && results.sourceTotal!==undefined && (results.more || page>1) && ' · '+results.sourceTotal.toLocaleString()+' source records'}</span>
@@ -424,6 +441,14 @@ function Catalog({ shelf, entries, save, remove, ask }: Props) {
   return <div className="la-library">
     <div className="la-top">
       <h1>{shelf ? 'Bookshelf' : 'Library'}</h1>
+      {!shelf && coverage && <div className="la-editions">
+        {!!coverage.index?.count && <button type="button" onClick={()=>{
+          setKind('nonfiction'); setFilters({source:'OpenAlex'}); setPanel(false); setSort('relevance');search('')
+        }}><BookOpen />{coverage.index.count.toLocaleString()} OpenAlex book records</button>}
+        {!!coverage.copies && <button type="button" onClick={()=>{
+          setKind(undefined); setFilters({source:'Hosted books'}); setPanel(false); setSort('relevance');search('')
+        }}><FileText />{coverage.copies.toLocaleString()} hosted PDFs</button>}
+      </div>}
       {shelf && shown.length > 0 &&
         <button className="la-btn" onClick={() => exportBibTeX(shown)}><Download />Export BibTeX</button>}
     </div>
@@ -493,7 +518,7 @@ function Catalog({ shelf, entries, save, remove, ask }: Props) {
       </button>
     </div>
     <p id={listId + '-privacy'} className="la-privacy"><ShieldCheck />
-      {shelf ? 'Bookshelf searches stay in your browser.' : 'Search terms and filters may go to external catalogs as you type.'}
+      {shelf || filters.source==='Hosted books' ? (shelf?'Bookshelf searches stay in your browser.':'Search complete PDFs stored in the library by title, author or identifier.') : 'Your browser may send search terms and filters directly to OpenAlex as you type. Other catalogs also receive search terms.'}
     </p>
     {panel ? <FiltersPanel value={filters} kind={kind} shelf={shelf} apply={updateFilters} formRef={filterForm} close={() => setPanel(false)} />
       : visibleFilters.length > 0 && <div className="la-tags">
@@ -508,6 +533,10 @@ function Catalog({ shelf, entries, save, remove, ask }: Props) {
       <div aria-live="polite">
         <h2>{sectionName}</h2>
         {counts}
+        {!shelf && results.archive && <p className="la-archive-note">
+          OpenAlex · {results.archive.version} edition{results.archive.complete?'':' · Import in progress'}.
+          {' '}Search or filter to check the live catalog.
+        </p>}
       </div>
       <div className="la-controls">
         <label className="la-sort">
@@ -553,7 +582,7 @@ function Catalog({ shelf, entries, save, remove, ask }: Props) {
                 <strong>{work.title}</strong>
                 <span className="la-line">{byline(work)}</span>
                 {!grid && work.description && <span className="la-abstract">{work.description}</span>}
-                <span className="la-source">{work.source}{work.open && <em>Open access</em>}</span>
+                <span className="la-source">{work.source}{work.copy ? <em>Library PDF</em> : work.open && <em>Open access</em>}</span>
               </div>
             </button>
             <button className="la-icon la-bookmark" title={bookmarkLabel} aria-label={bookmarkLabel + ' — ' + work.title}

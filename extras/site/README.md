@@ -19,12 +19,14 @@ The check stages local output under `extras/site/.check`. It runs the bundled Wo
 
 Use a separate clean checkout with the application sources, `public/`, `vercel.json` for the response headers, package files and this adapter, including its hidden manifest. Exclude local databases, credentials, model data, test artifacts and other build outputs. Preserve the registered Site's private audience and its source manifest. For a new Site, use the Sites project ID helper in Worker mode first.
 
-1. Confirm the root `.openai/hosting.json` has the assigned `project_id` and no `static` entry. Use the D1 binding `DB` and leave R2 unset.
+1. Confirm the root `.openai/hosting.json` has the assigned `project_id` and no `static` entry. Use `DB` for D1 and `BOOKS` for the separate R2 catalog.
 2. Install the locked dependencies. Run `node extras/site/build.mjs` from the checkout root. The script preserves the Site ID, adds the storage binding, stages `drizzle/0000.sql` and `drizzle/0001.sql`, and checks the bundled `dist/server/index.js` and `dist/.openai/hosting.json`. The Sites source helper packages the migration. Keep applied migrations unchanged.
 3. Configure both runtime secrets through the private Sites secret controls before use. Keep the source, build output, shell arguments and logs free of secret values.
 4. Use the normal Sites source and private publication workflow with the Worker build command above. Keep this checkout's build separate from the ordinary Vite build.
 
 The book metadata index uses a separate FTS5 table. Seed it separately from the exported monograph feed after migration. The deployment does not bundle book files or a public database-write route.
+
+The private BOOKS bucket stores the OpenAlex edition at `openalex/2026-10-14/` and full texts in `fulltext/` inside that prefix. Store an unchanged PDF at `fulltext/<sha256>.pdf`. Compare its stored digest with the approved file before adding it to `fulltext/catalog.json`, a JSON array of [Work](../../src/types.ts) objects. Each work retains its source ID and supplies a copy with a 64-character lowercase SHA-256, byte and page counts, complete attribution, original URL, license name and canonical license URL. Only approved editions belong in this manifest. Store the source link alone if the edition has unresolved restrictions. The reader validates the session and checks membership in this manifest even for byte-range requests. Removing an entry takes effect after the manifest cache expires (30 seconds).
 
 ## Runtime secrets
 

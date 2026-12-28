@@ -1,0 +1,71 @@
+import type { SearchInput, Results, Work } from './types.js'
+import { api } from './api.js'
+import { openAlexClient } from './openalex.js'
+import { lookup, matches, rank, row, type Query } from './query.js'
+
+export async function catalogSearch(input:SearchInput, signal:AbortSignal) {
+  const result=await api<Results>('search',{...input,direct:true},signal)
+  if(!result.direct?.length && !result.archive) return result
+  return resolveSources(input,result,signal)
+}
+
+export async function resolveSources(input:SearchInput, result:Results, signal:AbortSignal):Promise<Results> {
+  const {direct,omitIds,...served}=result
+  if(!direct?.length && !served.archive) return served
+  const q=input.q.trim()
+  const query:Query={...input,q,page:input.suggest?1:input.page||1,key:lookup(q,!!input.suggest)}
+  const client=openAlexClient(async(base,params)=>{
+    signal.throwIfAborted()
+    const url=new URL(base)
+    if(url.origin!=='https://api.openalex.org') throw Error('Unknown catalog')
+    url.search=new URLSearchParams(params).toString()
+    const timeout=AbortSignal.timeout(input.suggest?2600:9500)
+    const response=await fetch(url,{signal:AbortSignal.any([timeout,signal]),credentials:'omit',
+      referrerPolicy:'no-referrer',redirect:'error',cache:'no-store',headers:{Accept:'application/json'}})
+    if(!response.ok) throw Error(String(response.status))
+    return row(await response.json())
+  },false)
+  if(served.archive && served.items.length){
+    // One optional metadata lookup enriches this exact page. Never remove a
+    // cataloged ID if the live service is incomplete, unavailable or updated.
+    const keys=served.items.map(w=>w.identifiers?.[0]||'').filter(id=>/^W\d+$/.test(id))
+    if(!keys.length)return served
+    try {
+      const data=await client.openAlex({...query,page:1,key:{type:'openalex',value:keys.join('|')}},true)
+      const byId=new Map(data.items.map(work=>[work.identifiers?.[0],work]))
+      served.items=served.items.map(w=>{
+        const hit=byId.get(w.identifiers?.[0])
+        return hit?{...hit,id:w.id}:w
+      })
+    }catch{signal.throwIfAborted()}
+    return served
+  }
+  if(!direct?.length)return served
+  const warnings=served.warnings.slice()
+  let more=served.more, sourceTotal=served.sourceTotal
+  const removed=new Set(omitIds)
+  const groups=await Promise.all(direct.map(async ({feed,fallback,hasMore})=>{
+    const label=feed==='arxiv'?'arXiv':feed==='books'?'OpenAlex books':'OpenAlex papers'
+    try {
+      const page=await (feed==='arxiv'?client.arxiv(query):client.openAlex(query,feed==='books'))
+      if(input.source && direct.length===1 && Number.isSafeInteger(page.total)) sourceTotal=page.total
+      if(!page.more && (page.total||0)>10000 && !input.suggest)
+        warnings.push(label+' reached its paging limit. Filter by subject or year to continue.')
+      more ||= page.more
+      return page.items.filter(w=>!removed.has(w.id) && matches(w,query))
+    } catch(error) {
+      signal.throwIfAborted()
+      const status=error instanceof Error && error.message==='429'?' reached its request limit.':' is currently unavailable.'
+      warnings.push(label+status+(fallback.length?' Showing saved matches.':''))
+      more ||= hasMore
+      return fallback
+    }
+  }))
+  // Interleave sources before deduplication so a large provider never hides a smaller one.
+  groups.unshift(served.items)
+  const combined:Work[]=[]
+  for(let index=0;groups.some(group=>index<group.length);index++)
+    for(const group of groups) if(group[index]) combined.push(group[index])
+  const items=rank(combined,query)
+  return {items:input.suggest?items.slice(0,7):items,more:!input.suggest && more,warnings,sourceTotal,next:served.next}
+}

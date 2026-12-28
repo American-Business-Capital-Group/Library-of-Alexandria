@@ -109,8 +109,8 @@ async function generate() {
   const template = await readJSON(resolve(here, '.openai/hosting.json'))
   const prior = existsSync(manifestPath) ? await readJSON(manifestPath) : {}
   if (!local && !prior.project_id) throw new Error('Run in the dedicated registered Sites checkout, or use --check.')
-  if ('static' in prior || (prior.d1 && prior.d1 !== template.d1) || prior.r2) {
-    throw new Error('Expected a Worker checkout with DB as the only storage binding.')
+  if ('static' in prior || (prior.d1 && prior.d1 !== template.d1) || (prior.r2 && prior.r2 !== template.r2)) {
+    throw new Error('Expected a Worker checkout with DB and optional BOOKS bindings.')
   }
   const manifest = JSON.stringify({ ...prior, ...template }, null, 2) + '\n'
   const migration = await readFile(resolve(here, 'drizzle/0000.sql'), 'utf8')

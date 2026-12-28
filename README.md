@@ -6,7 +6,7 @@
 
 [Open the library](https://libraryofalexandria.si) · [Local model and training](model/README.md) · [Hosting adapter](extras/site/README.md)
 
-Search nonfiction, textbooks and papers in one place. Save records, take private notes and track reading progress. Full texts stay at their sources until you choose to open them. Access to a record does not guarantee permission to download, train on or distribute its text.
+Search nonfiction, textbooks and papers in one place. Save records, take private notes and track reading progress. Choose **Hosted books** for complete copies whose redistribution terms have been checked. Other works link to their sources. Access to a record does not guarantee permission to download, train on or distribute its text.
 
 ## Website and desktop downloads
 
@@ -42,11 +42,31 @@ To provision one local administrator, **before opening registration** pipe one J
 
 ## Catalog coverage
 
-The December 2026 release indexes 106,512 individual DOAB monographs, 1,932 Open Textbook Library entries and 84 OpenStax editions. These 108,528 records include overlaps. DOAB lists 3,172 chapter-only records separately from its 103,340 monographs with full-text links. The first author or editor and title are searchable in the KBART export. For a language constraint or an OpenAlex ID the DOAB adapter uses the smaller OpenAlex repository index.
+Three of the December 2026 catalogs contain 106,512 individual DOAB monographs, 1,932 Open Textbook Library entries and 84 OpenStax editions. These 108,528 records include overlaps. DOAB lists 3,172 chapter-only records separately from its 103,340 monographs with full-text links. The first author or editor and title are searchable in the KBART export. For a language constraint or an OpenAlex ID the DOAB adapter uses the smaller OpenAlex repository index.
 
-The OpenAlex feed searches the expanded book corpus and a separate paper corpus. A catalog record can lead to a paid source. Use the Open access filter for records marked open. arXiv is matched by repository location, including preprints that were later published with journal DOIs. PubMed Central uses NCBI E-utilities. Unfiltered PMC browsing features its open-access subset with PDFs. Enter a query to include other readable PMC articles. The first four mixed pages include a snapshot of remote metadata so they load promptly.
+The OpenAlex feed searches the expanded book corpus and a separate paper corpus. A catalog record can lead to a paid source. Use the Open access filter for records marked open. arXiv is matched by repository location, including preprints that were later published with journal DOIs. PubMed Central uses NCBI E-utilities and, on failure, [Europe PMC](https://europepmc.org/) restricted to confirmed PMC records. When no server key is configured, signed-in browsers make live requests directly to the public OpenAlex API. The provider can see your IP address and query. No account credentials, cookies, reading history or notes go with those requests. Unfiltered PMC browsing features its open-access subset with PDFs. Enter a query to include other readable PMC articles. The first four mixed pages include a snapshot of remote metadata so they load promptly.
 
 Provider counts change and can overlap. [OpenAlex basic paging](https://help.openalex.org/api/paging/) stops at 10,000 matches per query. To keep paging, set the private server secret `OPENALEX_API_KEY` and start the search again. Cursor tokens stay in memory for the active search. This app does not bulk-download documents or put secret keys in the client.
+
+### OpenAlex book edition
+
+Open **Library → Nonfiction → OpenAlex** or select the OpenAlex count on the Library page. With the default sort and no filters, page numbers address the installed book records directly. These records come from the **2026-10-14** public [OpenAlex Works snapshot](https://openalex.s3.amazonaws.com/data/parquet/works/manifest.json). Each import volume is sorted by title. The order across volumes follows the import sequence so adding a volume preserves existing page numbers. The book index includes all languages, untitled records, records without full text and works classified as books by OpenAlex. That classification alone does not establish genre.
+
+One optional API request per visible page adds current authors, publication details and full-text links. If the live service is unavailable the installed page still displays, including its stable OpenAlex IDs. Searching or applying a filter uses the live index, which can cover newer works. Its total changes independently. Do not add source counts to estimate the number of distinct titles.
+
+To build a private edition from the same published snapshot, follow the setup notes in [the extractor](scripts/openalex/stream.py). This transfers selected Parquet columns in resumable parts. Validate the downloaded row counts, part digests and work IDs before packaging.
+
+```sh
+python3 scripts/openalex/report.py ../openalex-bulk --check
+python3 scripts/pack-openalex.py --input ../openalex-bulk/parts --audit ../openalex-bulk/audit --scratch ../openalex-bulk/sort --output ../edition/0001
+python3 scripts/openalex/registry.py ../edition
+```
+
+Run the local server with `OPENALEX_DIRECTORY` set to the absolute path of that edition. For the Sites adapter, place the registry and its numbered volume folders under `openalex/2026-10-14/` in the private BOOKS bucket. Publish the registry last, after verifying the objects. Never place the full data set in the source tree. The site reads a small compressed range from each relevant object.
+
+### Hosted PDFs
+
+The Sites worker serves individually reviewed, unchanged PDF files only to signed-in readers. **Hosted books** lists these editions. A library PDF link, file size, credit, page count, original source and license accompany each one. Ordinary catalog records and the OpenAlex open-access flag never trigger automatic redistribution. See [hosting](extras/site/README.md) for the manifest and storage format.
 
 ### Refresh metadata
 
@@ -77,4 +97,4 @@ For hosted builds see [the Worker instructions](extras/site/README.md). The opti
 
 The source code is available under the [MIT License](LICENSE). American Business Capital Group, Inc. retains its name, badge and brand rights. Replace branding when distributing an independent service. Fonts, model weights, linked publications and datasets retain their own licenses. The app includes no full-text archive, production records, administrator credentials or model weights.
 
-The Library of Alexandria v1.02 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved
+The Library of Alexandria v1.04 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved

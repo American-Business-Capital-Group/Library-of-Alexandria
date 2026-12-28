@@ -2,6 +2,7 @@ import type { SearchInput, Work, Results } from '../src/types.js'
 
 import {openStax} from './openstax.js'
 import {pmc} from './pmc.js'
+import {bookIndex} from './book-index.js'
 import {indexedDoab} from './doab-index.js'
 import {indexedOtl} from './otl-index.js'
 import {arxiv as arxivWorks} from './arxiv.js'
@@ -18,8 +19,8 @@ const OA = 'OpenAlex'
 const CR = 'Crossref'
 const AR = 'arXiv'
 const otl = 'https://open.umn.edu/opentextbooks/textbooks'
-const isbnRE = /^(?:97[89]\d{10}|\d{9}[\dX])$/
-const arxivRE = /^(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z-]+)?\/\d{7})(?:v\d+)?$/i
+import {row,list,rows,plain,strings,norm,words,digitYear,languages,language,httpsUrl,lookup,matches,localMatch,doiOf,rank,isbnRE,arxivRE,empty, type Query, type Page, type Row} from '../src/query.js'
+import {openAlexClient} from '../src/openalex.js'
 
 function book(key:string, isbn:string, title:string, author:string, year:number, publisher:string, subjects:string[],open=false):Work {
   return { id:'ol:'+key, title, authors:[author], year, publisher, subjects, isbn, identifiers:[key],
@@ -62,72 +63,6 @@ const picks:Work[] = [
   textbook(61,'college-physics','9781951693602','College Physics',['Paul Peter Urone','Roger Hinrichs'],2022,'OpenStax',['Physics','Science']),
   paper('W2752617332','10.1016/0304-405x(76)90026-x','Theory of the firm: Managerial behavior, agency costs and ownership structure',['Michael C. Jensen','William H. Meckling'],1976,'Journal of Financial Economics',['Finance','Economics','Corporate governance'],[]),
 ]
-
-type Row = Record<string,unknown>
-const row = (v:unknown): Row => v && typeof v==='object' ? v as Row : {}
-const list = (v:unknown):unknown[] => Array.isArray(v) ? v : []
-const rows = (v:unknown) => list(v).map(row)
-const plain = (v:unknown, limit=200) => typeof v==='string'
-  ? v.replace(/<[^>]{1,500}>/g,' ').replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&nbsp;|[\x00-\x1f\s]+/g,' ').trim().slice(0,limit) : ''
-const strings = (v:unknown) => list(v).map(x=>plain(x)).filter(Boolean)
-const norm = (s:string) => s.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()
-const words = (s?:string) => (s||'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()
-const digitYear = (value:unknown) => /^\d{1,4}$/.test(String(value)) && Number(value)>0 ? Number(value) : undefined
-const languages:Record<string,string> = {en:'eng', es:'spa', de:'ger', fr:'fre', it:'ita', pt:'por', ja:'jpn', zh:'chi', ru:'rus', ar:'ara', hi:'hin', ko:'kor', nl:'dut', pl:'pol', sv:'swe', tr:'tur', he:'heb', uk:'ukr'}
-function language(value:unknown) {
-  const code = plain(value).toLowerCase()
-  return /^[a-z]{2}$/.test(code) ? code : Object.keys(languages).find(k=>languages[k]===code)
-}
-function httpsUrl(value:unknown) {
-  if(typeof value !== 'string' || value.length > 1800) return
-  try {
-    const url = new URL(value)
-    if(url.protocol!=='https:' || url.username || url.password) return
-    if(url.searchParams.has('_gl')) url.searchParams.delete('_gl')
-    return url.href
-  } catch { return }
-}
-
-function lookup(q:string, suggest:boolean) {
-  const s=q.trim().replace(/^https?:\/\/pmc\.ncbi\.nlm\.nih\.gov\/articles\/(PMC\d+)\/?$/i,'$1')
-    .replace(/^https?:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/(\d+)\/?$/i,'PMID:$1')
-    .replace(/^https?:\/\/(?:dx\.)?(?:doi\.org|openalex\.org|openlibrary\.org\/(?:works|books)|arxiv\.org\/(?:abs|pdf))\//i,'')
-    .replace(/^(?:doi|openalex|olid|arxiv)\s*:\s*/i,'').replace(/\.pdf$/i,'')
-  const handle=/^(?:doab[:# ]+|https?:\/\/directory\.doabooks\.org\/handle\/20\.500\.12854\/)(\d+(?:\.\d+)*)$/i.exec(s)
-  if(handle) return {type:'doab',value:handle[1]}
-  const isbn=s.replace(/^isbn(?:-?1[03])?[\s:]+/i,'').replace(/[\s‐‑–-]/g,'').toUpperCase()
-  if(isbnRE.test(isbn) || (/^\d{3,12}$/.test(isbn) && (suggest || /^97[89]/.test(isbn) || /^isbn/i.test(q)))) return {type:'isbn', value:isbn}
-  if(/^OL\d+[WM]$/i.test(s)) return {type:'olid',value:s.toUpperCase()}
-  if(/^W\d+$/i.test(s)) return {type:'openalex',value:s.toUpperCase()}
-  const numeric = /^(pmid|pmc|pmcid|otl|oclc|lccn)\s*[:#]?\s*(?:PMC)?(\d+)$/i.exec(s)
-  if(numeric) return {type:numeric[1].toLowerCase().replace(/^pmc$/,'pmcid'),value:numeric[2]}
-  if(arxivRE.test(s)) return {type:'arxiv',value:s.replace(/v\d+$/i,'')}
-  if(/^10\.\d{4,9}\/[^\s|,]+$/i.test(s) || (suggest && /^10\.\d{4,9}\/?$/.test(s))) return {type:'doi',value:s.toLowerCase()}
-  return {type:'text',value:q}
-}
-type Query = SearchInput & { page:number; key:ReturnType<typeof lookup> }
-type Page = {items:Work[]; nextCursor?:string; more:boolean; warning?:string; total?:number}
-const empty:Page = {items:[],more:false}
-function matches(w:Work,i:Query) {
-  const has = (s:string,term?:string) => !term || norm(s).includes(norm(term))
-  return (!i.kind || w.kind===i.kind) && (!i.source || w.source===i.source) &&
-    (!i.language || w.language===i.language) && (!i.open || w.open) && (!i.pdf || !!w.pdf) &&
-    (!i.yearFrom || (w.year??0)>=i.yearFrom) && (!i.yearTo || (w.year??Infinity)<=i.yearTo) &&
-    has(w.authors.join(' '),i.author) && has(w.publisher||'',i.publisher) && has([w.title,...w.subjects].join(' '),i.subject)
-}
-function localMatch(w:Work,q:Query) {
-  const term = norm(q.key.value)
-  if(!term) return !q.q
-  if(q.key.type==='isbn') return w.isbn?.startsWith(term)
-  if(q.key.type==='doi') return q.suggest ? w.doi?.startsWith(q.key.value) : w.doi===q.key.value
-  const ids = [w.doi,w.isbn,...w.identifiers||[]].filter(Boolean).join(' ')
-  if(q.key.type!=='text'){
-    const prefix=['openalex','olid'].includes(q.key.type)?'':q.key.type+':'
-    return w.identifiers?.some(id=>norm(id)===norm(prefix+q.key.value))
-  }
-  const text=norm([w.title,...w.authors,w.publisher,...w.subjects,ids].join(' '))
-  return term.split(' ').every(token=>text.includes(token))
-}
 
 // Only these fixed catalog endpoints receive search terms. Never fetch publisher URLs.
 async function request(base:string,params:Record<string,string>,i:Query):Promise<Row> {
@@ -193,109 +128,9 @@ async function openLibrary(i:Query):Promise<Page> {
   return {items,total:Number(data.numFound),more:Number(data.numFound)>i.page*size}
 }
 
-function doiOf(value:unknown) {
-  const doi=plain(value,240).replace(/^https?:\/\/(?:dx\.)?doi\.org\//i,'').toLowerCase()
-  return /^10\.\d{4,9}\/\S+$/.test(doi)?doi:undefined
-}
 
-export async function alexPage(params:Record<string,string>,i:Query,feed:'books'|'papers'|'arxiv') {
-  const size=Number(params.per_page), current=i.cursors?.[feed]
-  const cursor=!i.suggest && !!alexKey() && (i.page===1 || !!current)
-  if(!cursor && i.page*size>10000) return {data:{meta:{count:0},results:[]} as Row,more:false}
-  const paging:Record<string,string>=cursor?{cursor:current||'*'}:{page:String(i.page)}
-  const data=await request('https://api.openalex.org/works',{...params,...paging},i)
-  const meta=row(data.meta),nextCursor=cursor?plain(meta.next_cursor,2048)||undefined:undefined
-  const more=!i.suggest && Number(meta.count)>size*i.page && (cursor?!!nextCursor:(i.page+1)*size<=10000)
-  return {data,more,nextCursor}
-}
-
-async function openAlex(i:Query,books=false):Promise<Page> {
-  const {type,value}=i.key
-  const arxiv=i.source===AR || (type==='arxiv' && !i.source)
-  const filter=[books?'type:book':'type:article|review|conference-paper|preprint']
-  if(type==='isbn') {
-    if(!isbnRE.test(value)) return empty
-    filter.push('isbn:'+value)
-  }
-  if(type==='doi') filter.push((i.suggest?'doi_starts_with:':'doi:')+value)
-  if(type==='arxiv') filter.push('doi:10.48550/arxiv.'+value)
-  else if(arxiv) filter.push('doi_starts_with:10.48550/arxiv.')
-  if(type==='openalex'||type==='pmid') filter.push(type+':'+value)
-  if(type==='pmcid') filter.push('pmcid:PMC'+value)
-  if(i.author) filter.push('raw_author_name.search:'+words(i.author))
-  if(i.language) filter.push('language:'+i.language)
-  if(i.yearFrom||i.yearTo) filter.push('publication_year:'+(i.yearFrom||'')+'-'+(i.yearTo||''))
-  if(i.open || i.pdf || (!books && !i.q && !i.subject && !i.author && !i.publisher)) filter.push('is_oa:true')
-  if(i.pdf && !arxiv) filter.push('has_pdf_url:true')
-  const suggest=i.suggest && type==='text' && !i.open && !i.pdf && !i.yearFrom && !i.yearTo && !i.publisher && !i.language && !i.author && !i.subject
-  if(!suggest && type==='text' && words(i.q)) filter.push('title.search:'+words(i.q))
-  if(i.subject) filter.push('title_and_abstract.search:'+words(i.subject))
-  const size=i.suggest?8:i.source?16:8
-  // Autocomplete is designed for partial titles but omits year, publication
-  // type and access data. Resolve its work IDs in a single metadata request.
-  let suggestions:string[]=[]
-  if(suggest){
-    const result=await request('https://api.openalex.org/autocomplete/works',{q:i.q,filter:filter.join(',')},i)
-    suggestions=rows(result.results).map(r=>plain(r.id).split('/').pop()||'').filter(s=>/^W\d+$/.test(s))
-    if(!suggestions.length) return empty
-    filter.push('openalex:'+suggestions.join('|'))
-  }
-  if(i.publisher && !arxiv && type==='text'){
-    const journals=await request('https://api.openalex.org/autocomplete/sources',{q:i.publisher},i)
-    const journalIds=rows(journals.results).filter(x=>norm(plain(x.display_name)).includes(norm(i.publisher!)))
-      .map(x=>plain(x.id).split('/').pop()).filter(id=>id && /^S\d+$/.test(id))
-    if(journalIds.length) filter.push('primary_location.source.id:'+journalIds.join('|'))
-    else {
-      const publishers=await request('https://api.openalex.org/autocomplete/publishers',{q:i.publisher},i)
-      const ids=rows(publishers.results).map(x=>plain(x.id).split('/').pop()).filter(id=>id && /^P\d+$/.test(id))
-      if(ids.length) filter.push('primary_location.source.host_organization_lineage:'+ids.join('|'))
-    }
-  }
-  const params:Record<string,string>={
-    corpus:'all',per_page:String(size),
-    select:'id,title,publication_year,open_access,primary_location,best_oa_location,authorships,doi,primary_topic,type,language,ids'
-  }
-  params.filter=filter.join(',')
-  if(!suggest && (i.sort==='newest' || i.sort==='oldest')) params.sort='publication_year:'+(i.sort==='newest'?'desc':'asc')
-  const feed=books?'books':'papers'
-  let page=await alexPage(params,i,feed)
-  let data=page.data
-  if(!i.suggest && type==='text' && !i.author && /^[\p{L}' .-]{3,70}$/u.test(i.q) && row(data.meta).count===0) {
-    params.filter=filter.map(s=>s.replace(/^title\.search:/,'raw_author_name.search:')).join(',')
-    page=await alexPage(params,i,feed)
-    data=page.data
-  }
-  const items:Work[]=[]
-  const records=rows(data.results)
-  if(suggest) records.sort((a,b)=>suggestions.indexOf(plain(a.id).split('/').pop()!)-suggestions.indexOf(plain(b.id).split('/').pop()!))
-  for(const r of records) {
-    const key=plain(r.id).match(/\/(W\d+)$/)?.[1]
-    const title=plain(r.title||r.display_name,1000)
-    if(!key || !title) continue
-    const doi=doiOf(r.doi||r.external_id)
-    const arxivId=type==='arxiv'?value:doi?.startsWith('10.48550/arxiv.')?doi.slice(15):''
-    const preprint=arxivRE.test(arxivId)
-    if(arxiv && !preprint) continue
-    if(books && (r.type!=='book' || /\b(?:a novel|a romance|a novella|short stories|collected poems)\b/i.test(title))) continue
-    const oa=row(r.best_oa_location)
-    const journal=row(row(r.primary_location).source)
-    const pdf=preprint?'https://arxiv.org/pdf/'+arxivId:httpsUrl(oa.pdf_url)
-    const url=preprint?'https://arxiv.org/abs/'+arxivId:httpsUrl(oa.landing_page_url) || httpsUrl(row(r.open_access).oa_url) || (doi?'https://doi.org/'+doi:'https://openalex.org/'+key)
-    const topic=row(r.primary_topic)
-    const pmid=plain(row(r.ids).pmid).split('/').filter(Boolean).at(-1)
-    const isbns=books?strings(row(r.ids).isbn).map(x=>x.replace(/[\s-]/g,'')).filter(x=>isbnRE.test(x)):[]
-    const isbn=type==='isbn'?value:isbns[0]
-    const identifiers=[key,...isbns.filter(x=>x!==isbn),...(preprint?['arXiv:'+arxivId]:[]),...(pmid?['PMID:'+pmid]:[]),...(type==='pmcid'?['PMC'+value]:[])]
-    const authors=rows(r.authorships).map(a=>plain(row(a.author).display_name||a.raw_author_name)).filter(Boolean)
-    const host=plain(journal.host_organization_name)
-    const publisher=i.publisher && norm(host).includes(norm(i.publisher)) ? host : plain(journal.display_name)||host||undefined
-    items.push({id:doi?'doi:'+doi:'oa:'+key,title,authors:authors.slice(0,60),kind:books?'nonfiction':'paper',source:arxiv?AR:OA,isbn,
-      year:digitYear(r.publication_year),publisher:arxiv?AR:publisher,
-      subjects:strings([topic.display_name,row(topic.subfield).display_name,row(topic.field).display_name]),
-      language:language(r.language),doi,identifiers:identifiers.slice(0,40),url,pdf,open:preprint || !!pdf || row(r.open_access).is_oa===true})
-  }
-  const total=Number(row(data.meta).count)
-  return {items,total,more:page.more,nextCursor:page.nextCursor}
+function openAlex(i:Query, books=false) {
+  return openAlexClient(request,!!alexKey()).openAlex(i,books)
 }
 
 async function crossref(i:Query):Promise<Page> {
@@ -391,34 +226,15 @@ function sources(i:Query) {
   return jobs
 }
 
-function rank(items:Work[],i:Query) {
-  const term=norm(i.q)
-  const seen=new Set<string>()
-  function score(w:Work) {
-    const title=norm(w.title)
-    if(!term) return 0
-    if(title===term) return 5
-    if(title.startsWith(term+' ')) return 4
-    if(title.startsWith(term)) return 3
-    if(title.includes(term)) return 2
-    return term.split(' ').every(t=>title.includes(t))?1:0
-  }
-  const works=items.filter(w=>{
-    const keys=[w.id,...(w.isbn?['isbn:'+w.isbn]:[]),...(w.doi?['doi:'+w.doi.toLowerCase()]:[])]
-    if(w.title.length>=16 && w.authors[0]) keys.push(norm(w.title)+'|'+norm(w.authors[0])+'|'+(w.year||''))
-    if(keys.some(k=>seen.has(k))) return false
-    keys.forEach(k=>seen.add(k))
-    return true
-  })
-  if(i.sort==='title') return works.sort((a,b)=>a.title.localeCompare(b.title))
-  if(i.sort==='newest') return works.sort((a,b)=>(b.year??0)-(a.year??0))
-  if(i.sort==='oldest') return works.sort((a,b)=>(a.year??Infinity)-(b.year??Infinity))
-  return works.sort((a,b)=>score(b)-score(a))
-}
-
-export async function search(input:SearchInput):Promise<Results>{
+export async function search(input:SearchInput, browser=false):Promise<Results>{
   const q=input.q.trim()
   const i:Query={...input,q,page:input.suggest?1:input.page||1,key:lookup(q,!!input.suggest)}
+  try {
+    const index=await bookIndex(i)
+    if(index) return index
+  } catch {
+    return {items:[],warnings:['The archived OpenAlex page could not be read. Retry or enter a term to search the live catalog.'],more:false}
+  }
   const local=(!q || i.source===OTL || i.source===STAX?[]:picks).filter(w=>matches(w,i) && localMatch(w,i))
   if(i.suggest && q.length<3){
     const shortlist=[...local,...Object.values(opening).flatMap(pages=>pages.flatMap(page=>page.items))
@@ -427,13 +243,23 @@ export async function search(input:SearchInput):Promise<Results>{
   }
   const browse=unfiltered(i)
   const jobs=sources(i)
+  // Opted-in signed-in browsers can query the public OpenAlex endpoints directly.
+  // This avoids sharing one anonymous quota across all visitors. Keep keyed access on the server.
+  const direct:NonNullable<Results['direct']>=[]
   const results=await Promise.allSettled(jobs.map(([name,get])=>{
     const snapshot=browse && !i.source && !alexKey() && (!i.sort || i.sort==='relevance') &&
       ![DOAB,OTL,STAX].includes(name) && opening[name]?.[i.page-1]
+    if(!snapshot && browser && !alexKey() && (name===OA || name===BOOKS || name===AR)){
+      const page=rank((opening[name]||[]).flatMap(p=>p.items).filter(w=>matches(w,i) && localMatch(w,i)),i)
+      const offset=(i.page-1)*16
+      direct.push({feed:name===AR?'arxiv':name===OA?'papers':'books',
+        fallback:page.slice(offset,offset+16),hasMore:page.length>offset+16})
+      return empty
+    }
     return snapshot || cached(name,i,get)
   }))
   const alex=results[jobs.findIndex(([name])=>name===OA)]
-  if(alex && !browse && !i.source && !i.open && !i.pdf && ['text','doi'].includes(i.key.type) &&
+  if(alex && !direct.some(d=>d.feed==='papers') && !browse && !i.source && !i.open && !i.pdf && ['text','doi'].includes(i.key.type) &&
      (alex.status==='rejected' || (!i.suggest && !alex.value.items.length && !alex.value.more && i.page===1))) {
     jobs.push([CR,crossref])
     results.push(...await Promise.allSettled([cached(CR,i,crossref)]))
@@ -455,9 +281,9 @@ export async function search(input:SearchInput):Promise<Results>{
       }
       warnings.push(name+reason+((i.source || !browse) && backup.length>offset?' Showing saved matches.':''))
     } else {
-      const feed=name===AR?'arxiv':name===BOOKS?'books':name===OA?'papers':undefined
+      const feed=name===PMC?'pmc':name===AR?'arxiv':name===BOOKS?'books':name===OA?'papers':undefined
       if(feed && result.value.nextCursor) next[feed]=result.value.nextCursor
-      if(feed && !result.value.more && (result.value.total??0)>10000 && !i.suggest)
+      if(feed && feed!=='pmc' && !result.value.more && (result.value.total??0)>10000 && !i.suggest)
         warnings.push(name+' reached its paging limit. Narrow the search by subject or publication year to keep browsing.')
       if(result.value.warning) warnings.push(result.value.warning)
       if(i.source && jobs.length===1 && !result.value.warning && Number.isSafeInteger(result.value.total)) sourceTotal=result.value.total
@@ -478,7 +304,8 @@ export async function search(input:SearchInput):Promise<Results>{
   }
   const ranked=i.source && [DOAB,OTL,STAX].includes(i.source) && !local.length?items:
     rank(items.filter(w=>!earlier.has(w.id)),i)
-  return {items:i.suggest?ranked.slice(0,7):ranked,more:!i.suggest && more,warnings,sourceTotal,next}
+  return {items:i.suggest?ranked.slice(0,7):ranked,more:!i.suggest && more,warnings,sourceTotal,next,
+    ...(direct.length?{direct,omitIds:[...earlier]}:{})}
 }
 
 export type {Query, Page}

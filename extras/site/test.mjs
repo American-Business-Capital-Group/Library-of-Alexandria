@@ -1,6 +1,6 @@
 // All data in this check is synthetic. Miniflare uses an ephemeral D1 database.
 import assert from 'node:assert/strict'
-import { randomBytes } from 'node:crypto'
+import { randomBytes, createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { hash } from './password.mjs'
@@ -19,7 +19,7 @@ const admin = { ...profile, email:'admin@example.org', hash:await hash(password)
 const bindings = { LIBRARY_KEY:random(), LIBRARY_ADMIN: JSON.stringify(admin) }
 const mf = new Miniflare({
   workers:[{ name:'catalog', modules:true, script, bindings,
-    compatibilityDate:'2026-05-15', compatibilityFlags:['nodejs_compat'], d1Databases:['DB'] }],
+    compatibilityDate:'2026-05-15', compatibilityFlags:['nodejs_compat'], d1Databases:['DB'], r2Buckets:['BOOKS'] }],
   cf: false,
 })
 const origin = 'https://library.example.org'
@@ -53,9 +53,30 @@ try {
   assert.equal((await mf.dispatchFetch(origin + '/server/desk.ts')).status, 404)
   assert.equal((await post('session')).user, null)
   await post('search', {}, 401)
+  const bucket=await mf.getR2Bucket('BOOKS')
+  const body=Buffer.from('%PDF-1.7 test-only payload')
+  const sha256=createHash('sha256').update(body).digest('hex')
+  const title={id:'doab:111',title:'The test document',source:'Directory of Open Access Books',authors:['A Test'],
+    subjects:[],open:true,kind:'nonfiction',url:'https://example.org/title',identifiers:['DOAB:111'],
+    copy:{sha256,pages:2,bytes:body.length,credit:'A Test',license:'CC BY 4.0',licenseUrl:'https://creativecommons.org/licenses/by/4.0/'}}
+  await bucket.put('openalex/2026-10-14/fulltext/catalog.json',JSON.stringify([title]))
+  await bucket.put('openalex/2026-10-14/fulltext/'+sha256+'.pdf',body)
+  const readBook=(hash=sha256,range)=>mf.dispatchFetch(origin+'/library/files/'+hash+'.pdf',{headers:range?{cookie,range}:{cookie}})
+  assert.equal((await readBook()).status,401)
   const userPassword = random()
   assert.equal((await post('register',{ ...profile, password:userPassword })).user.admin, false)
   assert.equal((await post('session')).user.email, profile.email)
+  const hit=await post('search',{q:'document',source:'Hosted books'})
+  assert.equal(hit.items[0].copy.sha256,sha256)
+  assert.equal((await readBook('0'.repeat(64))).status,404)
+  assert.equal((await readBook(sha256,'bytes=300-')).status,416)
+  const partial=await readBook(sha256,'bytes=0-3')
+  assert.equal(partial.status,206)
+  assert.equal(await partial.text(),'%PDF')
+  const all=await readBook()
+  assert.equal(all.status,200)
+  assert.equal(all.headers.get('content-type'),'application/pdf')
+  assert.deepEqual(Buffer.from(await all.arrayBuffer()),body)
   await post('inbox',{},403)
   const work = (await post('search',{q:''})).items[0]
   const note = random()
