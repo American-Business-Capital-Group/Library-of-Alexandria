@@ -80,13 +80,14 @@ export function openAlexClient(request:Transport, useCursor:boolean) {
     if(suggest) records.sort((a,b)=>suggestions.indexOf(plain(a.id).split('/').pop()!)-suggestions.indexOf(plain(b.id).split('/').pop()!))
     for(const r of records) {
       const key=plain(r.id).match(/\/(W\d+)$/)?.[1]
-      const title=plain(r.title||r.display_name,1000)
+      const title=plain(r.title||r.display_name,1000) || (books && key ? 'Untitled record · '+key : '')
       if(!key || !title) continue
       const doi=doiOf(r.doi||r.external_id)
       const arxivId=type==='arxiv'?value:doi?.startsWith('10.48550/arxiv.')?doi.slice(15):''
       const preprint=arxivRE.test(arxivId)
       if(arxiv && !preprint) continue
-      if(books && (r.type!=='book' || /\b(?:a novel|a romance|a novella|short stories|collected poems)\b/i.test(title))) continue
+      // A phrase such as “a novel method” cannot determine a book’s genre.
+      if(books && r.type!=='book') continue
       const oa=row(r.best_oa_location)
       const journal=row(row(r.primary_location).source)
       const pdf=preprint?'https://arxiv.org/pdf/'+arxivId:httpsUrl(oa.pdf_url)
@@ -99,7 +100,7 @@ export function openAlexClient(request:Transport, useCursor:boolean) {
       const authors=rows(r.authorships).map(a=>plain(row(a.author).display_name||a.raw_author_name)).filter(Boolean)
       const host=plain(journal.host_organization_name)
       const publisher=i.publisher && norm(host).includes(norm(i.publisher)) ? host : plain(journal.display_name)||host||undefined
-      items.push({id:doi?'doi:'+doi:'oa:'+key,title,authors:authors.slice(0,60),kind:books?'nonfiction':'paper',source:arxiv?AR:OA,isbn,
+      items.push({id:doi && !(books && i.source===OA && i.kind==='nonfiction')?'doi:'+doi:'oa:'+key,title,authors:authors.slice(0,60),kind:books?'nonfiction':'paper',source:arxiv?AR:OA,isbn,
         year:digitYear(r.publication_year),publisher:arxiv?AR:publisher,
         subjects:strings([topic.display_name,row(topic.subfield).display_name,row(topic.field).display_name]),
         language:language(r.language),doi,identifiers:identifiers.slice(0,40),url,pdf,open:preprint || !!pdf || row(r.open_access).is_oa===true})

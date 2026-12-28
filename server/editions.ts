@@ -29,13 +29,24 @@ export async function editions():Promise<Map<string,Work>> {
 export function hostedSearch(input:SearchInput,records:Map<string,Work>):Results {
   const q=input.q.trim()
   const i:Query={...input,q,source:undefined,page:input.suggest?1:input.page||1,key:lookup(q,!!input.suggest)}
-  const found=Array.from(records.values()).filter(w=>matches(w,{...i,pdf:false}) && localMatch(w,i))
+  const found=Array.from(records.values()).map(w=>{
+    if(w.id!=='doab:32274')return w
+    const textbook=i.kind==='textbook' || (!i.kind && i.key.type==='otl')
+    return {...w,kind:textbook?'textbook' as const:w.kind,identifiers:[...w.identifiers||[],'OTL:803']}
+  }).filter(w=>matches(w,{...i,pdf:false}) && localMatch(w,i))
   const size=i.suggest?7:16,offset=(i.page-1)*size
-  return {items:rank(found,i).slice(offset,offset+size),more:!i.suggest && offset+size<found.length,sourceTotal:found.length,warnings:[]}
+  return {items:rank(found,i,true).slice(offset,offset+size),more:!i.suggest && offset+size<found.length,sourceTotal:found.length,warnings:[]}
 }
 function decorate(w:Work,records:Map<string,Work>){
-  const current=records.get(w.id)
-  return current?{...w,copy:current.copy}:w
+  // These OTL and DOAB records point to identical, hash-checked PDF bytes.
+  const current=records.get(w.id==='otl:803'?'doab:32274':w.id)
+  if(current)return {...w,copy:current.copy}
+  if(w.source==='OpenAlex' && w.kind==='nonfiction'){
+    const id=w.identifiers?.find(key=>/^W\d+$/.test(key))
+    const match=id && Array.from(records.values()).find(item=>item.identifiers?.includes(id))
+    if(match)return {...w,copy:match.copy}
+  }
+  return w
 }
 export async function catalogForReader(input:SearchInput, direct:boolean|undefined,
     search:(input:SearchInput,browser?:boolean)=>Promise<Results>) {

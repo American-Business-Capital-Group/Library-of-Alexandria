@@ -51,3 +51,35 @@ test('the browser never receives the server credential or a direct request when 
     assert(!JSON.stringify(res).includes('server-only-test'))
   }finally{if(prev===undefined)delete process.env.OPENALEX_API_KEY;else process.env.OPENALEX_API_KEY=prev}
 })
+
+test('keyed service outage preserves public search and keeps credentials server-side',async t=>{
+  const old=process.env.OPENALEX_API_KEY
+  try{
+    process.env.OPENALEX_API_KEY='private-fixture'
+    t.mock.method(globalThis,'fetch',async(url:URL)=>{
+      if(url.searchParams.has('api_key'))return new Response('',{status:429})
+      return Response.json({meta:{count:1},results:[{id:'https://openalex.org/W712',type:'book',title:'Mechanics'}]})
+    })
+    const input: SearchInput={q:'Mechanics',kind:'nonfiction',source:'OpenAlex'}
+    const result=await search(input,true)
+    assert(!JSON.stringify(result).includes('private-fixture'))
+    const client=await resolveSources(input,result,new AbortController().signal)
+    assert.equal(client.items[0].id,'oa:W712')
+    const deep=await search({...input,page:700,cursors:{books:'after-first-window'}},true)
+    assert.equal(deep.direct,undefined)
+    assert.match(deep.warnings[0],/limit/)
+  }finally{if(old===undefined)delete process.env.OPENALEX_API_KEY;else process.env.OPENALEX_API_KEY=old}
+})
+
+test('live book browsing keeps distinct OpenAlex IDs, untitled books and research about a novel method',async t=>{
+  const input:SearchInput={q:'',source:'OpenAlex',kind:'nonfiction',sort:'newest'}
+  t.mock.method(globalThis,'fetch',async(url:URL)=>{
+    assert.equal(url.searchParams.get('sort'),'publication_year:desc')
+    return Response.json({meta:{count:3},results:[101,102,103].map(n=>({
+      id:'https://openalex.org/W'+n,type:'book',title:n===103?null:'A novel method for data analysis',doi:'10.1000/abc'
+    }))})
+  })
+  const result=await resolveSources(input,await search(input,true),new AbortController().signal)
+  assert.deepEqual(result.items.map(w=>w.id),['oa:W101','oa:W102','oa:W103'])
+  assert.match(result.items[2].title,/W103/)
+})

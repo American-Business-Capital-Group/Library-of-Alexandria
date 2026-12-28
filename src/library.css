@@ -1,3 +1,4 @@
+.la-library .la-archive-note button.la-link { min-height:0; font:inherit; font-weight:600; text-decoration:underline; text-underline-offset:3px; }
 .la-library .la-archive-note { margin: .45rem 0 0; font-size: .8rem; color: #77602f; }
 .la-library {
   --la-deep: #765023;

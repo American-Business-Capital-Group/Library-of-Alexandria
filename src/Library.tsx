@@ -262,7 +262,7 @@ function Details({ work, entry, save, remove, ask, close }: Pick<Props, 'save' |
       </div>
       {work.copy && <p className="la-credit">{work.copy.pages.toLocaleString()} pages · {(work.copy.bytes/1e6).toFixed(1)} MB · Unmodified edition<br/>
         {work.copy.credit} · <a href={work.copy.licenseUrl} target="_blank" rel="noreferrer">{work.copy.license}</a>
-        {external(work.copy.original) && <> · <a href={external(work.copy.original)} target="_blank" rel="noreferrer">Original PDF</a></>}</p>}
+        {external(work.copy.original) && <> · <a href={external(work.copy.original)} target="_blank" rel="noreferrer">Original source</a></>}</p>}
       <div className="la-controls la-cite">
         <button className="la-link" onClick={copy}><Clipboard />Copy citation</button>
         <button className="la-link" onClick={() => exportBibTeX([work])}><Download />BibTeX</button>
@@ -535,7 +535,9 @@ function Catalog({ shelf, entries, save, remove, ask }: Props) {
         {counts}
         {!shelf && results.archive && <p className="la-archive-note">
           OpenAlex · {results.archive.version} edition{results.archive.complete?'':' · Import in progress'}.
-          {' '}Search or filter to check the live catalog.
+          {' '}<button className="la-link" type="button" onClick={()=>{
+            setSort('newest'); setFilters({source:'OpenAlex'}); setPanel(false); search('')
+          }}>Browse the live catalog, newest first</button>
         </p>}
       </div>
       <div className="la-controls">

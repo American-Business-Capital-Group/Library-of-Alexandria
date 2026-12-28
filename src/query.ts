@@ -57,12 +57,16 @@ function matches(w:Work,i:Query) {
 function localMatch(w:Work,q:Query) {
   const term = norm(q.key.value)
   if(!term) return !q.q
-  if(q.key.type==='isbn') return w.isbn?.startsWith(term)
-  if(q.key.type==='doi') return q.suggest ? w.doi?.startsWith(q.key.value) : w.doi===q.key.value
+  if(q.key.type==='isbn') return [w.isbn,...w.identifiers||[]].some(value=>{
+    const candidate=value?.replace(/[\s‐‑–-]/g,'').toUpperCase()
+    return candidate && isbnRE.test(candidate) && candidate.startsWith(q.key.value)
+  })
+  if(q.key.type==='doi') return q.suggest ? w.doi?.toLowerCase().startsWith(q.key.value) : w.doi?.toLowerCase()===q.key.value
   const ids = [w.doi,w.isbn,...w.identifiers||[]].filter(Boolean).join(' ')
   if(q.key.type!=='text'){
     const prefix=['openalex','olid'].includes(q.key.type)?'':q.key.type+':'
-    return w.identifiers?.some(id=>norm(id)===norm(prefix+q.key.value))
+    const expected=norm(prefix+q.key.value)
+    return [w.id,...w.identifiers||[]].some(id=>q.suggest ? norm(id).startsWith(expected) : norm(id)===expected)
   }
   const text=norm([w.title,...w.authors,w.publisher,...w.subjects,ids].join(' '))
   return term.split(' ').every(token=>text.includes(token))
@@ -73,7 +77,7 @@ function doiOf(value:unknown) {
   return /^10\.\d{4,9}\/\S+$/.test(doi)?doi:undefined
 }
 
-function rank(items:Work[],i:Query) {
+function rank(items:Work[],i:Query,distinctEditions=false) {
   const term=norm(i.q)
   const seen=new Set<string>()
   function score(w:Work) {
@@ -85,7 +89,7 @@ function rank(items:Work[],i:Query) {
     if(title.includes(term)) return 2
     return term.split(' ').every(t=>title.includes(t))?1:0
   }
-  const works=items.filter(w=>{
+  const works=distinctEditions ? items.slice() : items.filter(w=>{
     const keys=[w.id,...(w.isbn?['isbn:'+w.isbn]:[]),...(w.doi?['doi:'+w.doi.toLowerCase()]:[])]
     if(w.title.length>=16 && w.authors[0]) keys.push(norm(w.title)+'|'+norm(w.authors[0])+'|'+(w.year||''))
     if(keys.some(k=>seen.has(k))) return false

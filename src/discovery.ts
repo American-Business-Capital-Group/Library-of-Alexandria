@@ -35,7 +35,7 @@ export async function resolveSources(input:SearchInput, result:Results, signal:A
       const byId=new Map(data.items.map(work=>[work.identifiers?.[0],work]))
       served.items=served.items.map(w=>{
         const hit=byId.get(w.identifiers?.[0])
-        return hit?{...hit,id:w.id}:w
+        return hit?{...hit,id:w.id,copy:w.copy}:w
       })
     }catch{signal.throwIfAborted()}
     return served
@@ -66,6 +66,6 @@ export async function resolveSources(input:SearchInput, result:Results, signal:A
   const combined:Work[]=[]
   for(let index=0;groups.some(group=>index<group.length);index++)
     for(const group of groups) if(group[index]) combined.push(group[index])
-  const items=rank(combined,query)
+  const items=rank(combined,query,input.source==='OpenAlex' && input.kind==='nonfiction' && !served.items.length)
   return {items:input.suggest?items.slice(0,7):items,more:!input.suggest && more,warnings,sourceTotal,next:served.next}
 }

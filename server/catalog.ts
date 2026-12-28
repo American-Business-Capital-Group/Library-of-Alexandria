@@ -249,14 +249,22 @@ export async function search(input:SearchInput, browser=false):Promise<Results>{
   const results=await Promise.allSettled(jobs.map(([name,get])=>{
     const snapshot=browse && !i.source && !alexKey() && (!i.sort || i.sort==='relevance') &&
       ![DOAB,OTL,STAX].includes(name) && opening[name]?.[i.page-1]
-    if(!snapshot && browser && !alexKey() && (name===OA || name===BOOKS || name===AR)){
+    if(snapshot) return snapshot
+    if(!browser || (name!==OA && name!==BOOKS && name!==AR)) return cached(name,i,get)
+    const publicFeed=()=>{
       const page=rank((opening[name]||[]).flatMap(p=>p.items).filter(w=>matches(w,i) && localMatch(w,i)),i)
       const offset=(i.page-1)*16
       direct.push({feed:name===AR?'arxiv':name===OA?'papers':'books',
         fallback:page.slice(offset,offset+16),hasMore:page.length>offset+16})
       return empty
     }
-    return snapshot || cached(name,i,get)
+    if(!alexKey())return publicFeed()
+    return cached(name,i,get).catch(error=>{
+      // An anonymous page has a 10,000-record window. Never silently reset
+      // a deep cursor to page one if the server quota is exhausted.
+      if(i.page*(i.source||name===AR?16:8)>10000)throw error
+      return publicFeed()
+    })
   }))
   const alex=results[jobs.findIndex(([name])=>name===OA)]
   if(alex && !direct.some(d=>d.feed==='papers') && !browse && !i.source && !i.open && !i.pdf && ['text','doi'].includes(i.key.type) &&
@@ -303,7 +311,7 @@ export async function search(input:SearchInput, browser=false):Promise<Results>{
     }
   }
   const ranked=i.source && [DOAB,OTL,STAX].includes(i.source) && !local.length?items:
-    rank(items.filter(w=>!earlier.has(w.id)),i)
+    rank(items.filter(w=>!earlier.has(w.id)),i,i.source===OA && i.kind==='nonfiction' && !local.length)
   return {items:i.suggest?ranked.slice(0,7):ranked,more:!i.suggest && more,warnings,sourceTotal,next,
     ...(direct.length?{direct,omitIds:[...earlier]}:{})}
 }
