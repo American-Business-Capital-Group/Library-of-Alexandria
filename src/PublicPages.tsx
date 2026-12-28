@@ -9,7 +9,7 @@ const abcg='https://abc-angels.com'
 export const route=()=>window.location.pathname.replace(/\/+$/,'')||'/'
 const links=[['/','Home'],['/about','About'],['/download','Download']]
 export function Footer(){
- return <footer><span>{title} v1.02</span> · Artificial Intelligence Designed Exclusively by the <a href={abcg} target="_blank" rel="noreferrer">American Business Capital Group, Inc.</a> © 2026 All Rights Reserved</footer>
+ return <footer><span>{title} v1.03</span> · Artificial Intelligence Designed Exclusively by the <a href={abcg} target="_blank" rel="noreferrer">American Business Capital Group, Inc.</a> © 2026 All Rights Reserved</footer>
 }
 
 function Header({path}:{path:string}){
@@ -83,7 +83,8 @@ function About(){
    <h1>About the Library</h1>
    <p className="foyer-intro">The Library of Alexandria is an open-source search engine and private bookshelf for readers, students and researchers.</p>
    <section><h2>Find a work</h2>
-    <p>Search by title, author, ISBN, DOI or another record number. Narrow results by subject, publication year, language or availability across catalogs including Open Library, Open Textbook Library, Crossref and OpenAlex.</p>
+    <p>Browse nonfiction, textbooks and academic papers, or search by title, author, ISBN or DOI. Choose a source to see its catalog. Filter by subject, year, language, open access or PDF availability.</p>
+    <p>Book records come from the Directory of Open Access Books, Open Textbook Library, OpenStax, Open Library and OpenAlex. For papers, the library searches OpenAlex, PubMed Central, arXiv and Crossref. A work can appear in several sources.</p>
     <p>Open a work at its source. Some publishers require a subscription. You can save a record without downloading the whole text.</p>
    </section>
    <section><h2>Keep a private bookshelf</h2><p>Sign in to save books and papers, mark what you’re reading and add notes. Your shelf follows your account across the website and desktop apps.</p></section>

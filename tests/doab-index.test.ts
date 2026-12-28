@@ -1,0 +1,34 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {DatabaseSync} from 'node:sqlite'
+import {readFileSync,mkdtempSync,rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {search} from '../server/catalog.js'
+
+test('DOAB indexes the entire export past page 500 and distinguishes chapter links', async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'alexandria-test-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  t.mock.method(globalThis,'fetch',()=>{throw Error('Do not leave the local index')})
+  process.env.LIBRARY_BOOKS_DB=join(dir,'catalog.sqlite')
+  const db=new DatabaseSync(process.env.LIBRARY_BOOKS_DB)
+  db.exec(readFileSync('extras/site/drizzle/0001.sql','utf8'))
+  db.exec(`INSERT INTO doab_batches VALUES ('test',10001);
+    WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ids WHERE n<10000)
+    INSERT INTO doab_books(rowid,handle,title) SELECT n,cast(n AS TEXT),'Example '||n FROM ids;
+    INSERT INTO doab_books(rowid,handle,title,credit,yr,isbn,codes,doi)
+    VALUES (10001,'188218','Économie et marchés','Patel',2005,'9780123456789','0123456789','10.9876/example');`)
+  db.close()
+  const query={q:'',source:'Directory of Open Access Books'}
+  const last=await search({...query,page:501})
+  assert.equal(last.sourceTotal,10001)
+  assert.equal(last.more,false)
+  assert.equal(last.items.length,1)
+  assert.equal(last.items[0].open,false)
+  for(const q of ['DOAB:188218','https://directory.doabooks.org/handle/20.500.12854/188218','Economie','10.9876/example','0123456789']){
+    const found=await search({...query,q})
+    assert.equal(found.items[0]?.id,'doab:188218',q)
+  }
+  assert.equal((await search({...query,q:'patel',open:true})).items.length,0)
+  assert.equal((await search({...query,author:'Patel',yearFrom:1990})).items.length,1)
+})

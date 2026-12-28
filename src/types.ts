@@ -4,12 +4,14 @@ export interface Work {
  source:string; url:string; pdf?:string; open:boolean; language?:string; subjects:string[];
  isbn?:string; doi?:string; identifiers?:string[]; description?:string; cover?:string
 }
+export type Cursors = Partial<Record<'books'|'papers'|'arxiv',string>>
 export interface SearchInput {
+ cursors?:Cursors;
  q:string; kind?:Kind; source?:string; language?:string; yearFrom?:number; yearTo?:number;
  author?:string; publisher?:string; subject?:string; open?:boolean; pdf?:boolean;
  sort?:'relevance'|'newest'|'oldest'|'title'; page?:number; suggest?:boolean
 }
-export interface Results { items:Work[]; warnings:string[]; more:boolean }
+export interface Results { items:Work[]; warnings:string[]; more:boolean; sourceTotal?:number; next?:Cursors }
 export type Entry = {work:Work; notes:string; status:'Want to read'|'Reading'|'Finished'; savedAt:string}
 export interface User {firstName:string;lastName:string;email:string;phone:string;city:string;state:string;country:string;admin:boolean}
 export const models = ['Language model','Reasoning model','Embedding model','Multimodal model','Classifier','Other'] as const

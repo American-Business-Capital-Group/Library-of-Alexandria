@@ -11,7 +11,7 @@ const checkApi = process.argv.includes('--api-only')
 const script = checkApi
   ? Buffer.from(await (await import('./build.mjs')).bundleWorker({ '/index.html':['text/html','T0s='] })).toString()
   : await readFile(new URL('./.check/dist/server/index.js',import.meta.url), 'utf8')
-const schema = await readFile(new URL('./drizzle/0000.sql',import.meta.url), 'utf8')
+const schema = (await Promise.all(['0000','0001'].map(id=>readFile(new URL('./drizzle/'+id+'.sql',import.meta.url),'utf8')))).join('--> statement-breakpoint')
 const random = () => randomBytes(24).toString('hex')
 const password = random()
 const profile = { firstName:'Test', lastName:'Reader', phone:'5550100000', email:'reader@example.org', country:'US', city:'Test' }

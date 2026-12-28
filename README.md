@@ -35,10 +35,35 @@ To provision one local administrator, **before opening registration** pipe one J
 ## Find and read
 
 - Type part of a title, author, ISBN, DOI, PubMed ID, Open Library ID, OpenAlex ID or arXiv ID. Try `arXiv:1706.03762`, `9780374275631` or `10.1038/171737a0`.
-- Choose a category and refine by provider, language, year range, author, subject, publisher, access or PDF availability. Results reflect source metadata, which can be incomplete or misclassified. The 24 opening recommendations are metadata records.
+- Choose a category and refine by provider, language, year range, author, subject, publisher, access or PDF availability. Results reflect source metadata, which can be incomplete or misclassified. Browse across catalogs or choose a source. Use the page box to jump directly to any part of an indexed collection. The displayed source count can include overlapping editions and records later removed by filters.
 - Open a provider page or an available PDF. Save a work and add notes or export citations from your shelf.
-- Search terms, filters and partial suggestions go to relevant catalog providers. These include [Open Library](https://openlibrary.org/), [Open Textbook Library](https://open.umn.edu/opentextbooks/), [OpenAlex](https://openalex.org/), [Crossref](https://www.crossref.org/) and [arXiv](https://arxiv.org/) records via scholarly indexes. Providers may rate-limit queries. The app reports incomplete results.
+- Search terms, filters and partial suggestions go to relevant catalog providers. The hosted site indexes books from the [Directory of Open Access Books](https://doabooks.org/en/librarians/doab-metadata), [Open Textbook Library](https://open.umn.edu/opentextbooks/discovery) and [OpenStax](https://openstax.org/subjects). External catalogs include [PubMed Central](https://pmc.ncbi.nlm.nih.gov/), [Open Library](https://openlibrary.org/), [OpenAlex](https://openalex.org/), [Crossref](https://www.crossref.org/) and [arXiv](https://arxiv.org/) records via scholarly indexes. Providers may rate-limit queries. The app reports incomplete results.
 - In Local AI, choose [Prometheon 3B or Proof 001](model/README.md#prometheon) to continue a passage, or Qwen3 8B to ask a question. Use **Check connection** to identify the selected local service. A model must be supplied separately. Only the passages, record details and notes you select are sent to your local model. Check generated citations against the original sources.
+
+## Catalog coverage
+
+The December 2026 release indexes 106,512 individual DOAB monographs, 1,932 Open Textbook Library entries and 84 OpenStax editions. These 108,528 records include overlaps. DOAB lists 3,172 chapter-only records separately from its 103,340 monographs with full-text links. The first author or editor and title are searchable in the KBART export. For a language constraint or an OpenAlex ID the DOAB adapter uses the smaller OpenAlex repository index.
+
+The OpenAlex feed searches the expanded book corpus and a separate paper corpus. A catalog record can lead to a paid source. Use the Open access filter for records marked open. arXiv is matched by repository location, including preprints that were later published with journal DOIs. PubMed Central uses NCBI E-utilities. Unfiltered PMC browsing features its open-access subset with PDFs. Enter a query to include other readable PMC articles. The first four mixed pages include a snapshot of remote metadata so they load promptly.
+
+Provider counts change and can overlap. [OpenAlex basic paging](https://help.openalex.org/api/paging/) stops at 10,000 matches per query. To keep paging, set the private server secret `OPENALEX_API_KEY` and start the search again. Cursor tokens stay in memory for the active search. This app does not bulk-download documents or put secret keys in the client.
+
+### Refresh metadata
+
+Use Python 3 and a recent Node.js release. The hosted database is separate from your local SQLite file. A self-hosted copy falls back to OpenAlex's DOAB subset and a small cached selection when no local DOAB index exists. To use a full local index, download the [official KBART books feed](https://memo.doabooks.org/file/oapen/DOAB_KBART_books.tsv) and run these commands from the project root with the TSV available there.
+
+```sh
+mkdir -p .private
+python3 scripts/prepare-doab.py DOAB_KBART_books.tsv > .private/doab.jsonl
+python3 scripts/index-doab.py .private/doab.jsonl .private/doab.sqlite
+python3 scripts/refresh-otl.py --write
+node scripts/refresh-openstax.mjs --write
+node --import tsx scripts/refresh-browse.ts --write
+npm test
+npm run build
+```
+
+The local indexer refuses to overwrite an existing database. Use a new filename and set `LIBRARY_BOOKS_DB` to its path when replacing an older edition. The chapter-only list in `server/doab-chapters.ts` belongs to the shipped KBART release. Regenerate it before changing editions. Metadata rights do not determine rights to individual publications.
 
 ## Administration and privacy
 

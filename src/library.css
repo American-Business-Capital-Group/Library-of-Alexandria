@@ -431,3 +431,32 @@
 @media (prefers-reduced-motion: reduce) {
   .la-library *, .la-library *::before { transition: none !important; animation: none !important; }
 }
+
+.la-browse-bar {display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;border-bottom:var(--la-border);margin-top:12px}
+.la-browse-bar .la-tabs {border:0;margin:0;gap:clamp(16px,2.2cqi,36px)}
+.la-catalog-choice {position:relative;display:flex;align-items:center;max-width:100%;color:var(--navy);margin-bottom:6px}
+.la-catalog-choice svg {position:absolute;pointer-events:none;left:12px}
+.la-catalog-choice svg:last-child {left:auto;right:10px}
+.la-catalog-choice select {width:100%;max-width:320px;appearance:none;border:var(--la-border);border-radius:9px;background:var(--la-paper);padding:0 34px 0 38px;color:inherit;min-height:40px;font-weight:550;font-size:14px;text-overflow:ellipsis}
+.la-pages form {display:flex;gap:8px;align-items:center}
+.la-pages form input {width:66px;border:var(--la-border);border-radius:6px;color:var(--navy);min-height:36px;text-align:center}
+.la-pages form .la-link {padding:0 4px}
+.la-top-pager .la-pages {margin:0 0 17px;justify-content:flex-end;gap:14px}
+.la-library .la-toolbar span,.la-library .la-pages span {font-size:14px}
+.la-library .la-source {font-size:12px}
+@container (max-width:860px) {
+ .la-browse-bar {border:0;gap:14px}
+ .la-browse-bar .la-tabs {flex:1 0 100%;justify-content:space-between;border-bottom:var(--la-border);gap:6px}
+ .la-catalog-choice {margin:0;width:100%}
+ .la-catalog-choice select {max-width:none}
+ .la-search-row {margin-top:12px}
+ .la-top-pager .la-pages {justify-content:center}
+ .la-toolbar>div:first-child {align-items:flex-start;flex-direction:column;gap:3px}
+}
+@container (max-width:540px) {
+ .la-library .la-pages {gap:8px;justify-content:space-between}
+ .la-library .la-pages .la-btn {font-size:13px;padding-inline:9px}
+ .la-pages form {gap:4px}
+ .la-pages form input {width:56px;appearance:textfield}
+ .la-library .la-toolbar span,.la-library .la-pages span {font-size:13px}
+}

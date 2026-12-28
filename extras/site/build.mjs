@@ -72,6 +72,7 @@ export async function bundleWorker(assets) {
         build.onLoad({ filter: /.*/, namespace: 'embedded' }, () => ({
           contents: 'export const assets=' + JSON.stringify(assets) + ';export const headers=' + JSON.stringify(headers),
         }))
+        build.onResolve({ filter: /^\.\/catalog-db\.js$/ }, () => ({path:resolve(here,'catalog-db.mjs')}))
         build.onResolve({ filter: /^\.\/store\.js$/ }, args => {
           if (args.resolveDir === resolve(root, 'server')) return { path: resolve(here, 'store.mjs') }
         })
@@ -128,6 +129,10 @@ async function generate() {
   }
   await writeFile(manifestPath, manifest)
   if (!existsSync(migrationPath)) await writeFile(migrationPath, migration, { flag:'wx' })
+  const second = resolve(checkout,'drizzle/0001.sql')
+  const schema = await readFile(resolve(here,'drizzle/0001.sql'),'utf8')
+  if(!existsSync(second)) await writeFile(second,schema,{flag:'wx'})
+  else if(await readFile(second,'utf8')!==schema) throw new Error('Catalog migration differs from original')
   await writeFile(resolve(dist, '.openai/hosting.json'), manifest)
   await writeFile(entry, worker)
   console.log('Worker compiled with embedded Vite assets (' + gzipSync(worker).byteLength + ' bytes gzipped).')

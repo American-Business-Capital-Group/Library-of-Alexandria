@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { FormEvent, Ref } from 'react'
 import {
-  ArrowDownUp, ArrowLeft, ArrowRight, Atom, Bookmark, BookMarked, BookOpen,
+  ArrowDownUp, Atom, Bookmark, BookMarked, BookOpen,
   ChartNoAxesCombined, Check, ChevronDown, Clipboard, Compass, Dna, Download,
   ExternalLink, Feather, FileText, Globe, GraduationCap, Landmark, LayoutGrid,
   LibraryBig, List, LoaderCircle, MessageSquareText, Orbit, Search, ShieldCheck, SlidersHorizontal,
@@ -31,9 +31,12 @@ const collectionTabs = [
 ] as const
 const kindLabel = { nonfiction: 'Nonfiction', textbook: 'Textbook', paper: 'Academic paper' }
 const sources: Record<string, Kind[]> = {
+  'Directory of Open Access Books': ['nonfiction'],
   'Open Library': ['nonfiction', 'textbook'],
   'Open Textbook Library': ['textbook'],
-  OpenAlex: ['paper'],
+  OpenStax: ['textbook'],
+  OpenAlex: ['nonfiction', 'paper'],
+  'PubMed Central': ['paper'],
   Crossref: ['paper'],
   arXiv: ['paper'],
 }
@@ -249,7 +252,7 @@ function Details({ work, entry, save, remove, ask, close }: Pick<Props, 'save' |
           <h2 id="la-work-title">{work.title}</h2>
           {work.authors.length > 0 && <p>{work.authors.join(', ')}</p>}
           <div className="la-controls">
-            {external(work.url) && <a className="la-btn la-primary" href={external(work.url)} target="_blank" rel="noopener noreferrer">{work.open ? 'Read online' : 'View source'} <ExternalLink /></a>}
+            {external(work.url) && <a className="la-btn la-primary" href={external(work.url)} target="_blank" rel="noopener noreferrer">{work.open || work.source==='PubMed Central' ? 'Read online' : 'View source'} <ExternalLink /></a>}
             {external(work.pdf) && work.pdf !== work.url && <a className="la-btn" href={external(work.pdf)} target="_blank" rel="noopener noreferrer">Open PDF <ExternalLink /></a>}
           </div>
         </div>
@@ -297,6 +300,7 @@ function Catalog({ shelf, entries, save, remove, ask }: Props) {
   const [panel, setPanel] = useState(false)
   const [sort, setSort] = useState<SearchInput['sort']>('relevance')
   const [page, setPage] = useState(1)
+  const bookmarks = useRef(new Map<number,SearchInput['cursors']>())
   const [results, setResults] = useState<Results>(emptyResults)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(!shelf)
@@ -312,10 +316,9 @@ function Catalog({ shelf, entries, save, remove, ask }: Props) {
   const inputRef = useRef<HTMLInputElement>(null)
   const filterForm = useRef<HTMLFormElement>(null)
   const top = useRef<HTMLDivElement>(null)
-  const visibleFilters = (Object.keys(filters) as (keyof Filters)[]).filter(key => filters[key])
-  const hasSearch = query !== '' || visibleFilters.length > 0
+  const visibleFilters = (Object.keys(filters) as (keyof Filters)[]).filter(key => filters[key] && (key!=='source'||shelf))
   const saved = useMemo(() => new Map(entries.map(e => [e.work.id, e])), [entries])
-  const params = useMemo(() => ({ kind, ...filters, q: query, page, sort }), [kind, filters, query, page, sort])
+  const params = useMemo(() => ({ kind, ...filters, q: query, page, sort, cursors:bookmarks.current.get(page) }), [kind, filters, query, page, sort])
   const shown = useMemo(() => shelf ? searchShelf(entries, params) : results.items, [shelf, entries, params, results])
 
   useEffect(() => {
@@ -339,7 +342,7 @@ function Catalog({ shelf, entries, save, remove, ask }: Props) {
     setSuggestions([])
     setActive(-1)
     if (!focus || q.length < 2) return
-    const request = { ...params, q, page: 1, suggest: true }
+    const request = { ...params, q, page: 1, suggest: true, cursors:undefined }
     if (shelf) {
       setSuggestions(searchShelf(entries, request).slice(0, 7))
       return
@@ -359,6 +362,7 @@ function Catalog({ shelf, entries, save, remove, ask }: Props) {
   function search(next = input.trim()) {
     setQuery(next)
     setInput(next)
+    bookmarks.current.clear()
     setPage(1)
     setFocus(false)
     setMessage('')
@@ -381,6 +385,8 @@ function Catalog({ shelf, entries, save, remove, ask }: Props) {
     search('')
   }
   function changePage(next: number) {
+    if(next===page+1 && results.next) bookmarks.current.set(next,results.next)
+    if(!Number.isInteger(next) || next<1 || next>4000000) return
     setPage(next)
     setMessage('')
     top.current?.scrollIntoView({ block: 'start' })
@@ -398,13 +404,30 @@ function Catalog({ shelf, entries, save, remove, ask }: Props) {
   }
 
   const dropdown = focus && suggestions.length > 0
-  const sectionName = shelf ? 'Saved works' : hasSearch ? 'Search results' : 'Selected works'
+  const sectionName = shelf ? 'Saved works' : query ? 'Search results' : 'Browse the catalog'
+  const perPage = filters.source === 'OpenStax' ? 16 :
+    filters.source === 'Open Textbook Library' || (filters.source === 'Directory of Open Access Books' && !filters.language) ? 20 : 0
+  const pages = !shelf && perPage && results.sourceTotal ? Math.ceil(results.sourceTotal / perPage) : 0
+  const counts = !busy && !error && <span>{shown.length.toLocaleString()} {shown.length === 1 ? 'work' : 'works'}{!shelf && (results.more || page > 1) && ' on page ' + page.toLocaleString()}{!shelf && results.sourceTotal!==undefined && (results.more || page>1) && ' · '+results.sourceTotal.toLocaleString()+' source records'}</span>
+  const pager= !shelf && !busy && !error && (results.more || page>1) && <div className="la-pages">
+    <button type="button" className="la-btn" disabled={page===1} onClick={()=>changePage(page-1)}>Previous</button>
+    {pages>1?<form key={page} onSubmit={event=>{
+      event.preventDefault()
+      const dest=Number(new FormData(event.currentTarget).get('destination'))
+      if(dest>=1 && dest<=pages) changePage(dest)
+    }}>
+      <input aria-label="Page number" name="destination" type="number" inputMode="numeric" min={1} max={pages} defaultValue={page} required/>
+      <span>of {pages.toLocaleString()}</span><button className="la-link" type="submit">Go</button>
+    </form>:<span>Page {page.toLocaleString()}</span>}
+    <button type="button" className="la-btn" disabled={!results.more} onClick={()=>changePage(page+1)}>Next</button>
+  </div>
   return <div className="la-library">
     <div className="la-top">
       <h1>{shelf ? 'Bookshelf' : 'Library'}</h1>
       {shelf && shown.length > 0 &&
         <button className="la-btn" onClick={() => exportBibTeX(shown)}><Download />Export BibTeX</button>}
     </div>
+    <div className="la-browse-bar">
     <div className="la-tabs" role="group" aria-label="Work type">
       {collectionTabs.map(({ code, label, Icon }) =>
         <button key={label} aria-pressed={kind === code} onClick={() => {
@@ -413,6 +436,16 @@ function Catalog({ shelf, entries, save, remove, ask }: Props) {
           setPanel(false)
           search()
         }}><Icon />{label}</button>)}
+    </div>
+    {!shelf && <label className="la-catalog-choice">
+      <LibraryBig/>
+      <select aria-label="Browse by source" value={filters.source || ''} onChange={event=>updateFilters({...filters,source:event.target.value||undefined})}>
+        <option value="">All sources</option>
+        {Object.keys(sources).filter(name=>!kind || sources[name].includes(kind)).map(name=>
+          <option key={name} value={name}>{name}</option>)}
+      </select>
+      <ChevronDown/>
+    </label>}
     </div>
     <div className="la-search-row" ref={top}>
       <form className="la-search" role="search" onSubmit={e => {
@@ -460,7 +493,7 @@ function Catalog({ shelf, entries, save, remove, ask }: Props) {
       </button>
     </div>
     <p id={listId + '-privacy'} className="la-privacy"><ShieldCheck />
-      {shelf ? 'Bookshelf searches stay in your browser.' : 'Searches and suggestions send your terms and filters to external catalogs as you type.'}
+      {shelf ? 'Bookshelf searches stay in your browser.' : 'Search terms and filters may go to external catalogs as you type.'}
     </p>
     {panel ? <FiltersPanel value={filters} kind={kind} shelf={shelf} apply={updateFilters} formRef={filterForm} close={() => setPanel(false)} />
       : visibleFilters.length > 0 && <div className="la-tags">
@@ -474,12 +507,14 @@ function Catalog({ shelf, entries, save, remove, ask }: Props) {
     <div className="la-toolbar">
       <div aria-live="polite">
         <h2>{sectionName}</h2>
-        {!busy && !error && <span>{shown.length.toLocaleString()} {shown.length === 1 ? 'work' : 'works'}{!shelf && (results.more || page > 1) && ' on page ' + page}</span>}
+        {counts}
       </div>
       <div className="la-controls">
         <label className="la-sort">
           <ArrowDownUp />
           <select aria-label={shelf ? 'Sort bookshelf' : 'Sort this page'} value={sort} onChange={e => {
+            bookmarks.current.clear()
+            setPage(1)
             setSort(e.target.value as SearchInput['sort'])
           }}>
             <option value="relevance">{shelf ? 'Recently saved' : 'Relevance'}</option>
@@ -495,7 +530,8 @@ function Catalog({ shelf, entries, save, remove, ask }: Props) {
         </div>
       </div>
     </div>
-    {message && <div role="alert" className="la-warning">{message}</div>}
+    {pager && <div className="la-top-pager">{pager}</div>}
+    {message && <div role="alert"  className="la-warning">{message}</div>}
     {results.warnings.length > 0 && <div className="la-warning" role="status">{results.warnings.map((w,i) => <div key={i}>{w}</div>)}</div>}
     {busy ? <div className="la-empty" role="status"><LoaderCircle className="la-spin" />Searching the catalog…</div>
       : error ? <div className="la-empty" role="alert">{error}<button className="la-btn" onClick={() => setRetry(r => r+1)}>Try again</button></div>
@@ -527,11 +563,7 @@ function Catalog({ shelf, entries, save, remove, ask }: Props) {
           </article>
         })}
       </div>}
-    {!shelf && !busy && (results.more || page > 1) && <div className="la-pages">
-      <button className="la-btn" disabled={page === 1} onClick={() => changePage(page-1)}><ArrowLeft />Previous</button>
-      <span>Page {page}</span>
-      <button className="la-btn" disabled={!results.more} onClick={() => changePage(page+1)}>Next<ArrowRight /></button>
-    </div>}
+    {pager}
     {detail && <Details key={detail.id} work={detail} entry={saved.get(detail.id)} save={save} remove={remove}
       ask={ask} close={() => setDetail(undefined)} />}
   </div>
