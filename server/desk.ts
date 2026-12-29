@@ -2,8 +2,8 @@ import {z} from 'zod'
 import {randomUUID} from 'node:crypto'
 import {authenticate,session,limit,denied,Problem,text,email,phone} from './auth.js'
 import {read,write,quoteKeys,Conflict} from './store.js'
-import {indexSummary} from './book-index.js'
-import {catalogForReader,withEditions,editions} from './editions.js'
+import {coverage} from './coverage.js'
+import {catalogForReader,withEditions} from './editions.js'
 import {search} from './catalog.js'
 import {models,collections,type Quote,type Entry} from '../src/types.js'
 
@@ -43,10 +43,7 @@ export async function desk(req:Request,ip:string){
   if(!auth)throw denied()
   const {id,user}=auth
   await limit('reader:'+id,120,60000)
-  if(action==='coverage'){
-    const [index,files]=await Promise.all([indexSummary(),editions()])
-    return json({index,copies:files.size})
-  }
+  if(action==='coverage')return json(await coverage())
   if(action==='search')return json(await catalogForReader(query.parse(data), z.object({direct:z.boolean().optional()}).parse(data).direct,search))
   if(action==='change'){
     await limit('change:'+id,5,600000,true)

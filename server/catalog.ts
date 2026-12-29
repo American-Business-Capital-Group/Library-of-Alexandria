@@ -20,7 +20,7 @@ const CR = 'Crossref'
 const AR = 'arXiv'
 const otl = 'https://open.umn.edu/opentextbooks/textbooks'
 import {row,list,rows,plain,strings,norm,words,digitYear,languages,language,httpsUrl,lookup,matches,localMatch,doiOf,rank,isbnRE,arxivRE,empty, type Query, type Page, type Row} from '../src/query.js'
-import {openAlexClient} from '../src/openalex.js'
+import {matchesLive,openAlexClient} from '../src/openalex.js'
 
 function book(key:string, isbn:string, title:string, author:string, year:number, publisher:string, subjects:string[],open=false):Work {
   return { id:'ol:'+key, title, authors:[author], year, publisher, subjects, isbn, identifiers:[key],
@@ -207,19 +207,20 @@ function sources(i:Query) {
   const type=i.key.type, broad=!!i.source || !i.suggest
   if(i.kind!=='paper'){
     if(i.kind!=='textbook' && type==='doab') add(DOAB)
+    if(i.kind!=='nonfiction' && type==='openstax') add(STAX)
     if(i.kind!=='textbook' && ['text','isbn','doi','openalex'].includes(type)){
       if(broad || i.kind==='nonfiction') add(DOAB)
-      if(broad) add(BOOKS)
+      if(broad || i.kind==='nonfiction' || type!=='text') add(BOOKS)
     }
     if(i.kind!=='nonfiction' && ['text','isbn','otl'].includes(type)){
       if(type!=='otl') add(STAX)
-      if(broad || i.kind==='textbook' || type==='isbn' || type==='otl') add(OTL)
+      add(OTL)
     }
     if((!unfiltered(i) || i.source===OL) && !i.pdf && ['text','isbn','olid','oclc','lccn'].includes(type)) add(OL,openLibrary)
   }
   if(i.kind!=='textbook' && i.kind!=='nonfiction' && ['text','doi','openalex','arxiv','pmid','pmcid'].includes(type)){
     if(type!=='arxiv' || i.source===OA) add(OA)
-    if(type==='arxiv' || i.source===AR || (type==='text' && unfiltered(i))) add(AR)
+    if(type==='arxiv' || i.source===AR || (type==='doi' && /^10\.48550\/arxiv\./i.test(i.key.value)) || (type==='text' && unfiltered(i))) add(AR)
     if(broad && ['text','doi','pmid','pmcid'].includes(type)) add(PMC)
     if(i.source===CR && !i.open && !i.pdf && ['text','doi'].includes(type)) add(CR,crossref)
   }
@@ -236,10 +237,21 @@ export async function search(input:SearchInput, browser=false):Promise<Results>{
     return {items:[],warnings:['The archived OpenAlex page could not be read. Retry or enter a term to search the live catalog.'],more:false}
   }
   const local=(!q || i.source===OTL || i.source===STAX?[]:picks).filter(w=>matches(w,i) && localMatch(w,i))
-  if(i.suggest && q.length<3){
+  if(i.suggest && q.length<3 && i.source!==OTL && i.source!==STAX){
     const shortlist=[...local,...Object.values(opening).flatMap(pages=>pages.flatMap(page=>page.items))
       .filter(w=>matches(w,i) && localMatch(w,i))]
     return {items:q.length>=2?rank(shortlist,i).slice(0,7):[],warnings:[],more:false}
+  }
+  // Some live endpoints accept only complete identifiers. Retain verified
+  // prefix matches from the local metadata while the reader types.
+  if(i.suggest && ['openalex','isbn','pmid','pmcid','arxiv'].includes(i.key.type)){
+    for(const source of [OA,BOOKS,AR,PMC]){
+      for(const page of opening[source]||[]){
+        for(const work of page.items){
+          if(matches(work,i) && localMatch(work,i))local.push(work)
+        }
+      }
+    }
   }
   const browse=unfiltered(i)
   const jobs=sources(i)
@@ -296,7 +308,8 @@ export async function search(input:SearchInput, browser=false):Promise<Results>{
       if(result.value.warning) warnings.push(result.value.warning)
       if(i.source && jobs.length===1 && !result.value.warning && Number.isSafeInteger(result.value.total)) sourceTotal=result.value.total
       more ||= result.value.more
-      groups.push(result.value.items.filter(w=>matches(w,i) && (browse || i.page===1 || !local.some(x=>x.id===w.id))))
+      const match=[OA,BOOKS,AR].includes(name)?matchesLive:matches
+      groups.push(result.value.items.filter(w=>match(w,i) && (browse || i.page===1 || !local.some(x=>x.id===w.id))))
     }
   })
   // Mix providers, then deduplicate equivalent identifiers on this page.

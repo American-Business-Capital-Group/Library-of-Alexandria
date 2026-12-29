@@ -79,7 +79,7 @@ function App(){
    const r=await api<{entries:Entry[]}>(action,data)
    setDesk(d=>d?.user===user?{user,entries:r.entries}:d)
  }
- const library=<Library key={page} shelf={page==='Bookshelf'} entries={desk.entries} save={(entry:Entry)=>update('save',entry)} remove={id=>update('remove',{id})} ask={work=>{select(work);change('Local AI')}}/>
+ const library=<Library key={page} member={user.email} shelf={page==='Bookshelf'} entries={desk.entries} save={(entry:Entry)=>update('save',entry)} remove={id=>update('remove',{id})} ask={work=>{select(work);change('Local AI')}}/>
  async function logout(){try{await api('logout');clear()}catch(e){setError((e as Error).message)}}
  return <div className={'workspace '+(menu?'nav-open':'')}>
  <div className="mobile-head"><button onClick={()=>open(!menu)} aria-label={menu?'Close navigation':'Open navigation'}>{menu?<X/>:<Menu/>}</button><span>{title}</span><img src="/badge.png" width="44" alt=""/></div>

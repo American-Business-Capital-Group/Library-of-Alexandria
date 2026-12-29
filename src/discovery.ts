@@ -1,7 +1,7 @@
 import type { SearchInput, Results, Work } from './types.js'
 import { api } from './api.js'
-import { openAlexClient } from './openalex.js'
-import { lookup, matches, rank, row, type Query } from './query.js'
+import { matchesLive, openAlexClient } from './openalex.js'
+import { lookup, rank, row, type Query } from './query.js'
 
 export async function catalogSearch(input:SearchInput, signal:AbortSignal) {
   const result=await api<Results>('search',{...input,direct:true},signal)
@@ -52,7 +52,7 @@ export async function resolveSources(input:SearchInput, result:Results, signal:A
       if(!page.more && (page.total||0)>10000 && !input.suggest)
         warnings.push(label+' reached its paging limit. Filter by subject or year to continue.')
       more ||= page.more
-      return page.items.filter(w=>!removed.has(w.id) && matches(w,query))
+      return page.items.filter(w=>!removed.has(w.id) && matchesLive(w,query))
     } catch(error) {
       signal.throwIfAborted()
       const status=error instanceof Error && error.message==='429'?' reached its request limit.':' is currently unavailable.'

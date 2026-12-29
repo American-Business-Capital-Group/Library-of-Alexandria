@@ -1,3 +1,4 @@
+import {onHold} from './publication-holds.js'
 import type { Entry, Results, SearchInput, Work } from '../src/types.js'
 import {lookup,localMatch,matches,rank,type Query} from '../src/query.js'
 import {catalogObject} from './catalog-db.js'
@@ -6,6 +7,7 @@ const ttl=30000
 const copies='Hosted books'
 let published:Map<string,Work>|undefined
 let expires=0
+export function invalidateEditions(){expires=0;published=undefined}
 // Only a reviewed edition manifest can associate a title with a local file.
 // Ignore file claims on member-submitted entries. The server regenerates them.
 export async function editions():Promise<Map<string,Work>> {
@@ -20,7 +22,7 @@ export async function editions():Promise<Map<string,Work>> {
       !Number.isSafeInteger(f.pages) || f.pages<1 || !f.credit || !f.license ||
       !/^https:\/\/creativecommons\.org\/(licenses|publicdomain)\//.test(f.licenseUrl) ||
       !w.url.startsWith('https://') || !w.title || records.has(w.id)) throw Error('Invalid book manifest')
-    records.set(w.id,w)
+    if(!onHold(f.sha256))records.set(w.id,w)
   }
   published=records
   expires=Date.now()+ttl

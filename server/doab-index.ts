@@ -23,7 +23,7 @@ export async function indexedDoab(i:Query):Promise<Page> {
     if(!i.suggest){ where.push('doi=?'); parameters.push(i.key.value) }
   }else if(i.key.type==='doab') {
     term(i.key.value,'handle')
-    where.push('handle=?'); parameters.push(i.key.value)
+    where.push(i.suggest?'handle LIKE ?':'handle=?'); parameters.push(i.key.value+(i.suggest?'%':''))
   }else if(i.key.type==='text')term(i.q)
   else return {items:[],more:false,total:0}
   if(i.q && !terms.length) return {items:[],more:false,total:0}

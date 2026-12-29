@@ -31,4 +31,6 @@ test('DOAB indexes the entire export past page 500 and distinguishes chapter lin
   }
   assert.equal((await search({...query,q:'patel',open:true})).items.length,0)
   assert.equal((await search({...query,author:'Patel',yearFrom:1990})).items.length,1)
+  assert.equal((await search({...query,q:'DOAB:18821',suggest:true})).items[0]?.id,'doab:188218')
+  assert.equal((await search({...query,q:'DOAB:18821'})).items.length,0)
 })

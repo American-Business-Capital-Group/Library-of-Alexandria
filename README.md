@@ -40,6 +40,14 @@ To provision one local administrator, **before opening registration** pipe one J
 - Search terms, filters and partial suggestions go to relevant catalog providers. The hosted site indexes books from the [Directory of Open Access Books](https://doabooks.org/en/librarians/doab-metadata), [Open Textbook Library](https://open.umn.edu/opentextbooks/discovery) and [OpenStax](https://openstax.org/subjects). External catalogs include [PubMed Central](https://pmc.ncbi.nlm.nih.gov/), [Open Library](https://openlibrary.org/), [OpenAlex](https://openalex.org/), [Crossref](https://www.crossref.org/) and [arXiv](https://arxiv.org/) records via scholarly indexes. Providers may rate-limit queries. The app reports incomplete results.
 - In Local AI, choose [Prometheon 3B or Proof 001](model/README.md#prometheon) to continue a passage, or Qwen3 8B to ask a question. Use **Check connection** to identify the selected local service. A model must be supplied separately. Only the passages, record details and notes you select are sent to your local model. Check generated citations against the original sources.
 
+## Browse collections and read PDFs
+
+Choose **Collections** on the Library page to see the number of installed records by provider, open an individual catalog or switch to the latest online results. Totals count source records. One publication can have several IDs. Hosted files are counted separately and never added to the book record total.
+
+Select **Hosted PDFs**, choose a title, and select **Read library PDF**. The reader loads its [PDF.js](https://github.com/mozilla/pdf.js) code from the same site. Its search runs on your device. Use the left and right arrow keys for pages, Ctrl+F or Command+F to find a phrase, and Text for selectable text. Image-only scans may have no searchable text. Use **Open PDF** to read the original document in your browser.
+
+Last page and bookmarks stay in this browser, separated by account and edition. Clear progress in the reader before leaving a shared device. The server stores shelf status and notes separately. Pasted DOI, PMC, PubMed, arXiv and OpenAlex links are parsed as identifiers. The search service never visits a pasted URL directly.
+
 ## Catalog coverage
 
 Three of the December 2026 catalogs contain 106,512 individual DOAB monographs, 1,932 Open Textbook Library entries and 84 OpenStax editions. These 108,528 records include overlaps. DOAB lists 3,172 chapter-only records separately from its 103,340 monographs with full-text links. The first author or editor and title are searchable in the KBART export. For a language constraint or an OpenAlex ID the DOAB adapter uses the smaller OpenAlex repository index.
@@ -85,6 +93,14 @@ npm run build
 
 The local indexer refuses to overwrite an existing database. Use a new filename and set `LIBRARY_BOOKS_DB` to its path when replacing an older edition. The chapter-only list in `server/doab-chapters.ts` belongs to the shipped KBART release. Regenerate it before changing editions. Metadata rights do not determine rights to individual publications.
 
+## Verify the hosted collection
+
+Run `node scripts/audit-editions.mjs https://your-library.example` with a member's credentials supplied as one JSON object on standard input. Use a trusted secret manager to pipe the `email` and `password` fields. Keep credentials out of the command line, shell history and repository.
+
+The check compares every results page with the collection totals, checks anonymous and signed-in file access and confirms that withheld editions cannot be fetched by direct link or byte range. Add `--full` to stream each visible file through a SHA-256 check. This downloads the entire hosted collection without retaining local files. Avoid simultaneous imports during verification. The audit prints counts and signs out.
+
+To withhold a specific PDF, add its digest and the reason to [publication holds](server/publication-holds.ts), redeploy and rerun the audit. Catalog records and external source links remain searchable. Keep the digest in place until permissions are confirmed.
+
 ## Administration and privacy
 
 The AI training data form is for custom quotes. The server validates company information, EIN, model, work type and token count. Submissions are encrypted and placed in the administrator’s Quote inbox. The inbox supports review status changes. No automatic email, invoicing or data delivery is configured. Confirm licensing and tokenizer requirements before offering any collection.
@@ -97,4 +113,4 @@ For hosted builds see [the Worker instructions](extras/site/README.md). The opti
 
 The source code is available under the [MIT License](LICENSE). American Business Capital Group, Inc. retains its name, badge and brand rights. Replace branding when distributing an independent service. Fonts, model weights, linked publications and datasets retain their own licenses. The app includes no full-text archive, production records, administrator credentials or model weights.
 
-The Library of Alexandria v1.05 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved
+The Library of Alexandria v1.06 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved

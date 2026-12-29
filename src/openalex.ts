@@ -1,9 +1,23 @@
 import type { Work } from './types.js'
-import {row,rows,plain,strings,norm,words,digitYear,language,httpsUrl,doiOf,isbnRE,arxivRE,empty,
+import {row,rows,plain,strings,norm,words,digitYear,language,httpsUrl,doiOf,isbnRE,arxivRE,empty,matches,
   type Row, type Query, type Page} from './query.js'
 
 const OA='OpenAlex', AR='arXiv'
 type Transport = (base:string, params:Record<string,string>, i:Query)=>Promise<Row>
+
+// OpenAlex searches abstracts and raw contributor names. The small response
+// only includes a primary topic and a limited number of canonical names.
+// Re-applying those filters locally would discard valid provider hits.
+export function matchesLive(work:Work,i:Query) {
+  return matches(work,{...i,subject:undefined,author:undefined})
+}
+
+function biomedicalIds(ids:Row) {
+  const pmid=plain(ids.pmid).match(/(?:^|\/)(\d+)\/?$/)?.[1]
+  // Both /articles/PMC123 and /pmc/articles/123 occur in source metadata.
+  const pmcid=plain(ids.pmcid).match(/(?:^|\/)(?:PMC)?(\d+)\/?$/i)?.[1]
+  return {pmid,pmcid,identifiers:[...(pmid?['PMID:'+pmid]:[]),...(pmcid?['PMC'+pmcid]:[])]}
+}
 
 // Browser requests use public metadata. Only the server transport can supply a key.
 export function openAlexClient(request:Transport, useCursor:boolean) {
@@ -21,6 +35,7 @@ export function openAlexClient(request:Transport, useCursor:boolean) {
 
   async function openAlex(i:Query,books=false):Promise<Page> {
     const {type,value}=i.key
+    if((type==='text' && i.q && !words(i.q)) || (i.language && !/^[a-z]{2}$/.test(i.language))) return empty
     const arxiv=i.source===AR || (type==='arxiv' && !i.source)
     const filter=[books?'type:book':'type:article|review|conference-paper|preprint']
     if(type==='isbn') {
@@ -28,7 +43,7 @@ export function openAlexClient(request:Transport, useCursor:boolean) {
       filter.push('isbn:'+value)
     }
     if(type==='doi') filter.push((i.suggest?'doi_starts_with:':'doi:')+value)
-    if(type==='arxiv') filter.push('doi:10.48550/arxiv.'+value)
+    if(type==='arxiv') filter.push(arxivRE.test(value)?'arxiv:'+value:'doi_starts_with:10.48550/arxiv.'+value)
     else if(arxiv) filter.push('doi_starts_with:10.48550/arxiv.')
     if(type==='openalex'||type==='pmid') filter.push(type+':'+value)
     if(type==='pmcid') filter.push('pmcid:PMC'+value)
@@ -79,24 +94,32 @@ export function openAlexClient(request:Transport, useCursor:boolean) {
     const records=rows(data.results)
     if(suggest) records.sort((a,b)=>suggestions.indexOf(plain(a.id).split('/').pop()!)-suggestions.indexOf(plain(b.id).split('/').pop()!))
     for(const r of records) {
-      const key=plain(r.id).match(/\/(W\d+)$/)?.[1]
+      const key=plain(r.id).match(/^https:\/\/openalex\.org\/(W\d+)$/)?.[1]
       const title=plain(r.title||r.display_name,1000) || (books && key ? 'Untitled record · '+key : '')
       if(!key || !title) continue
-      const doi=doiOf(r.doi||r.external_id)
-      const arxivId=type==='arxiv'?value:doi?.startsWith('10.48550/arxiv.')?doi.slice(15):''
+      if(type==='openalex' && !value.split('|').includes(key)) continue
+      const ids=row(r.ids)
+      const doi=doiOf(r.doi||ids.doi||r.external_id)
+      if(type==='doi' && !(i.suggest ? doi?.startsWith(value) : doi===value)) continue
+      const arxivId=accession(ids.arxiv) || accession(doi) || ''
+      if(type==='arxiv' && !(i.suggest ? arxivId.toLowerCase().startsWith(value.toLowerCase()) : arxivId.toLowerCase()===value.toLowerCase())) continue
       const preprint=arxivRE.test(arxivId)
       if(arxiv && !preprint) continue
       // A phrase such as “a novel method” cannot determine a book’s genre.
       if(books && r.type!=='book') continue
       const oa=row(r.best_oa_location)
       const journal=row(row(r.primary_location).source)
-      const pdf=preprint?'https://arxiv.org/pdf/'+arxivId:httpsUrl(oa.pdf_url)
-      const url=preprint?'https://arxiv.org/abs/'+arxivId:httpsUrl(oa.landing_page_url) || httpsUrl(row(r.open_access).oa_url) || (doi?'https://doi.org/'+doi:'https://openalex.org/'+key)
+      const preferRepository=preprint && (type==='arxiv' || doi?.startsWith('10.48550/arxiv.'))
+      const repositoryPdf=preprint?'https://arxiv.org/pdf/'+arxivId:undefined
+      const pdf=preferRepository?repositoryPdf:httpsUrl(oa.pdf_url)||repositoryPdf
+      const url=preferRepository?'https://arxiv.org/abs/'+arxivId:httpsUrl(oa.landing_page_url) || httpsUrl(row(r.open_access).oa_url) || (doi?'https://doi.org/'+doi:'https://openalex.org/'+key)
       const topic=row(r.primary_topic)
-      const pmid=plain(row(r.ids).pmid).split('/').filter(Boolean).at(-1)
-      const isbns=books?strings(row(r.ids).isbn).map(x=>x.replace(/[\s-]/g,'')).filter(x=>isbnRE.test(x)):[]
+      const med=biomedicalIds(ids)
+      if((type==='pmid' && med.pmid!==value) || (type==='pmcid' && med.pmcid!==value)) continue
+      const isbns=books?strings(Array.isArray(ids.isbn)?ids.isbn:[ids.isbn]).map(x=>x.replace(/[\s‐‑‒–—−-]/g,'').toUpperCase()).filter(x=>isbnRE.test(x)):[]
+      if(type==='isbn' && !isbns.includes(value)) continue
       const isbn=type==='isbn'?value:isbns[0]
-      const identifiers=[key,...isbns.filter(x=>x!==isbn),...(preprint?['arXiv:'+arxivId]:[]),...(pmid?['PMID:'+pmid]:[]),...(type==='pmcid'?['PMC'+value]:[])]
+      const identifiers=[key,...isbns.filter(x=>x!==isbn),...(preprint?['arXiv:'+arxivId]:[]),...med.identifiers]
       const authors=rows(r.authorships).map(a=>plain(row(a.author).display_name||a.raw_author_name)).filter(Boolean)
       const host=plain(journal.host_organization_name)
       const publisher=i.publisher && norm(host).includes(norm(i.publisher)) ? host : plain(journal.display_name)||host||undefined
@@ -128,7 +151,9 @@ export function openAlexClient(request:Transport, useCursor:boolean) {
     const {type,value} = i.key
     const filters = ['locations.source.id:'+repository]
     const exact = type==='arxiv' || type==='doi' && /^10\.48550\/arxiv\./i.test(value) ? accession(value) : undefined
+    const prefix = type==='arxiv' && i.suggest && !exact && /^(?:\d{4}\.\d{1,3}|[a-z-]+(?:\.[a-z-]+)?\/\d{2,6})$/i.test(value)
     if (exact) filters.push('arxiv:'+exact)
+    else if(prefix) filters.push('doi_starts_with:10.48550/arxiv.'+value)
     else if (type==='doi' && !/[,|]/.test(value)) filters.push((i.suggest?'doi_starts_with:':'doi:')+value)
     else if (type==='openalex' && /^W\d+$/.test(value)) filters.push('openalex:'+value)
     else if (type==='pmid' && /^\d+$/.test(value)) filters.push('pmid:'+value)
@@ -162,14 +187,17 @@ export function openAlexClient(request:Transport, useCursor:boolean) {
       // Some older records have only a repository URL with a context query.
       const copies = rows(record.locations).filter(loc=>row(loc.source).id==='https://openalex.org/'+repository)
       const candidates = [ids.arxiv,...copies.flatMap(loc=>[loc.id,loc.landing_page_url,loc.pdf_url]),doi]
-      const id = candidates.map(accession).find(s=>s && (!exact || s.toLowerCase()===exact.toLowerCase()))
+      const id = candidates.map(accession).find(s=>s && (!exact || s.toLowerCase()===exact.toLowerCase()) &&
+        (!prefix || s.toLowerCase().startsWith(value.toLowerCase())))
       if (!id) continue
       const venue = row(row(record.primary_location).source)
       const publisher = i.publisher && strings([venue.display_name,venue.host_organization_name])
         .find(name=>norm(name).includes(norm(i.publisher!))) || 'arXiv'
       const topic = row(record.primary_topic)
-      const pmid = plain(ids.pmid).match(/(?:^|\/)(\d+)\/?$/)?.[1]
-      const identifiers = [key,'arXiv:'+id,...(pmid?['PMID:'+pmid]:[])]
+      const med=biomedicalIds(ids)
+      if((type==='pmid' && med.pmid!==value) || (type==='pmcid' && med.pmcid!==value) || (type==='openalex' && key!==value)) continue
+      if(type==='doi' && !exact && !(i.suggest ? doi?.startsWith(value) : doi===value)) continue
+      const identifiers = [key,'arXiv:'+id,...med.identifiers]
       const authors = rows(record.authorships).map(a=>plain(row(a.author).display_name || a.raw_author_name)).filter(Boolean)
       items.push({
         id:doi?'doi:'+doi:'oa:'+key, kind:'paper', source:'arXiv', title, authors:authors.slice(0,60),

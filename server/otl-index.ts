@@ -1,5 +1,6 @@
 import type { Work } from '../src/types.js'
 import { norm, type Query, type Page } from './catalog.js'
+import { contributorMatch } from '../src/query.js'
 import { otlRows, type OtlRow } from './otl-data.js'
 
 const source = 'Open Textbook Library'
@@ -28,20 +29,21 @@ export async function indexedOtl(i: Query): Promise<Page> {
     return { items: [], total: 0, more: false }
   }
   const query = type === 'text' ? norm(i.q) : ''
-  const author = norm(i.author || ''), subject = norm(i.subject || ''), publisher = norm(i.publisher || '')
+  const subject = norm(i.subject || ''), publisher = norm(i.publisher || '')
   const terms = query.split(' ')
   const found = (index ??= makeIndex()).filter(entry => {
     const [id, , , year, lang, , , isbns, , pdf] = entry.row
-    if (type === 'otl' && String(id) !== value) return false
+    if (type === 'otl' && !(i.suggest ? String(id).startsWith(value) : String(id)===value)) return false
     if (type === 'isbn' && !isbns.some(isbn => isbn.startsWith(value))) return false
     return (!i.language || lang === i.language) && (!i.pdf || !!pdf) &&
       (!i.yearFrom || (year ?? 0) >= i.yearFrom) && (!i.yearTo || (year ?? Infinity) <= i.yearTo) &&
-      (!author || entry.authors.includes(author)) && (!publisher || entry.publisher.includes(publisher)) &&
+      contributorMatch(entry.row[2],i.author) && (!publisher || entry.publisher.includes(publisher)) &&
       (!subject || entry.subjects.includes(subject)) && (!query || terms.every(term => entry.text.includes(term)))
   })
   if (i.sort === 'title') found.sort((a, b) => a.row[1].localeCompare(b.row[1]))
   else if (i.sort === 'newest') found.sort((a, b) => (b.row[3] ?? 0) - (a.row[3] ?? 0))
   else if (i.sort === 'oldest') found.sort((a, b) => (a.row[3] ?? Infinity) - (b.row[3] ?? Infinity))
+  else if (type==='otl' && i.suggest) found.sort((a,b)=>Number(String(b.row[0])===value)-Number(String(a.row[0])===value))
   else if (query) {
     const score = (title: string) => title === query ? 4 : title.startsWith(query) ? 3 :
       title.includes(query) ? 2 : terms.every(term => title.includes(term)) ? 1 : 0

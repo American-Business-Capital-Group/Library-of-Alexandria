@@ -59,8 +59,18 @@ try {
   const title={id:'doab:111',title:'The test document',source:'Directory of Open Access Books',authors:['A Test'],
     subjects:[],open:true,kind:'nonfiction',url:'https://example.org/title',identifiers:['DOAB:111'],
     copy:{sha256,pages:2,bytes:body.length,credit:'A Test',license:'CC BY 4.0',licenseUrl:'https://creativecommons.org/licenses/by/4.0/'}}
-  await bucket.put('openalex/2026-10-14/fulltext/catalog.json',JSON.stringify([title]))
+  const held={...title,id:'doab:33076',copy:{...title.copy,sha256:'c509151e62d5a7a3f4fd0a291943eb504b80ff3662cdde88bd99c365b554f73e'}}
+  await bucket.put('openalex/2026-10-14/fulltext/catalog.json',JSON.stringify([title,held]))
+  await bucket.put('openalex/2026-10-14/fulltext/'+held.copy.sha256+'.pdf',body)
   await bucket.put('openalex/2026-10-14/fulltext/'+sha256+'.pdf',body)
+  const incoming=Buffer.from('%PDF-1.7 test only\n%%EOF')
+  const digest=createHash('sha256').update(incoming).digest('hex')
+  const addition={...title,id:'doab:112',publisher:'A press',identifiers:['DOAB:112'],pdf:'https://example.org/2.pdf',
+    copy:{...title.copy,bytes:incoming.length,sha256:digest,original:'https://example.org/2.pdf'}}
+  const admit=(w=addition,originHeader=origin,data=incoming)=>mf.dispatchFetch(origin+'/api/acquisitions?action=publish',{
+    method:'POST',headers:{cookie,origin:originHeader,'content-type':'application/pdf','x-library':'acquisitions',
+      'x-edition':Buffer.from(JSON.stringify(w)).toString('base64url'),'x-reviewed-sha256':digest},body:data})
+  assert.equal((await admit()).status,401)
   const readBook=(hash=sha256,range)=>mf.dispatchFetch(origin+'/library/files/'+hash+'.pdf',{headers:range?{cookie,range}:{cookie}})
   assert.equal((await readBook()).status,401)
   const userPassword = random()
@@ -69,6 +79,8 @@ try {
   const hit=await post('search',{q:'document',source:'Hosted books'})
   assert.equal(hit.items[0].copy.sha256,sha256)
   assert.equal((await readBook('0'.repeat(64))).status,404)
+  assert.equal((await readBook(held.copy.sha256)).status,404)
+  assert.equal((await post('coverage')).copies,1)
   assert.equal((await readBook(sha256,'bytes=300-')).status,416)
   const partial=await readBook(sha256,'bytes=0-3')
   assert.equal(partial.status,206)
@@ -77,6 +89,7 @@ try {
   assert.equal(all.status,200)
   assert.equal(all.headers.get('content-type'),'application/pdf')
   assert.deepEqual(Buffer.from(await all.arrayBuffer()),body)
+  assert.equal((await admit()).status,403)
   await post('inbox',{},403)
   const work = (await post('search',{q:''})).items[0]
   const note = random()
@@ -92,6 +105,22 @@ try {
   assert.equal((await post('remove',{id:work.id})).entries.length,0)
   await post('logout')
   assert.equal((await post('login',{email:admin.email,password})).user.admin,true)
+  assert.equal((await admit(addition,'https://another.example')).status,403)
+  assert.equal((await admit({...addition,copy:{...addition.copy,license:'CC BY-NC 4.0'}})).status,400)
+  assert.equal((await admit(addition,origin,Buffer.from('%PDF-1.5 modified\n%%EOF'))).status,422)
+  assert.equal((await readBook(digest)).status,404)
+  const receipt=await admit()
+  assert.equal(receipt.status,200)
+  assert.deepEqual(await receipt.json(),{id:'doab:112',sha256:digest,bytes:incoming.length,verified:true,added:true,count:3})
+  assert.equal((await (await admit()).json()).added,false)
+  assert.equal((await admit({...addition,id:'doab:113'})).status,409)
+  const coverage=await post('coverage')
+  assert.equal(coverage.copies,2)
+  assert.equal(coverage.pages,4)
+  assert.equal(coverage.licenses['CC BY 4.0'],2)
+  assert.equal(coverage.records,coverage.counts.stax+coverage.counts.otl)
+  assert.equal(coverage.bytes,incoming.length+body.length)
+  assert.deepEqual(Buffer.from(await (await readBook(digest)).arrayBuffer()),incoming)
   assert.equal((await post('inbox')).quotes[0].id,request.id)
   await post('status',{ id:request.id,status:'Reviewing' })
   assert.equal((await post('inbox')).quotes[0].status,'Reviewing')

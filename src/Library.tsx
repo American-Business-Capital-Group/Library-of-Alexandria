@@ -10,9 +10,13 @@ import {
 import {api} from './api'
 import { catalogSearch } from './discovery'
 import type { Entry, Kind, Results, SearchInput, Work } from './types'
+import {ReaderEntry} from './Reader'
+import {contributorMatch,lookup,localMatch} from './query'
+import {Collections,type Coverage} from './Collections'
 import './library.css'
 
 interface Props {
+  member: string
   shelf: boolean
   entries: Entry[]
   save: (entry: Entry) => Promise<void>
@@ -65,17 +69,18 @@ function searchShelf(entries: Entry[], { q, kind, source, author, subject, yearF
   const terms = normalize(q).trim().split(/\s+/)
   const compact = (s: string) => normalize(s).replace(/[^a-z0-9]/g, '')
   const number = compact(q.replace(/^(isbn(-1[03])?|doi|arxiv)[\s:]+/i, ''))
+  const key=lookup(q,false)
   const found = entries.filter(({ work: w, notes, status: progress }) => {
     if ((status && status !== progress) || (kind && w.kind !== kind) ||
         (source === 'Hosted books' ? !w.copy : source && source !== w.source) || (language && language !== w.language) ||
         (open && !w.open) || (pdf && !w.pdf && !w.copy) ||
         (yearFrom && (!w.year || w.year < yearFrom)) || (yearTo && (!w.year || w.year > yearTo)) ||
-        !normalize(w.authors.join(' ')).includes(normalize(author)) ||
+        !contributorMatch(w.authors,author) ||
         !normalize(w.publisher).includes(normalize(publisher)) ||
         !normalize([w.title, ...w.subjects].join(' ')).includes(normalize(subject))) return false
     const identifiers = [w.id, w.isbn, w.doi, ...(w.identifiers ?? [])]
     const haystack = normalize([w.title, w.publisher, w.year, ...w.authors, ...w.subjects, notes, ...identifiers].join(' '))
-    return terms.every(t => haystack.includes(t)) || (number && identifiers.some(id => id && compact(id).includes(number)))
+    return (key.type!=='text' && localMatch(w,{q,key,page:1})) || terms.every(t => haystack.includes(t)) || (number && identifiers.some(id => id && compact(id).includes(number)))
   })
   return found.sort((a, b) => {
     if (sort === 'title') return a.work.title.localeCompare(b.work.title)
@@ -190,7 +195,7 @@ function FiltersPanel({ value, kind, shelf, apply, close, formRef }: {
   </form>
 }
 
-function Details({ work, entry, save, remove, ask, close }: Pick<Props, 'save' | 'remove' | 'ask'> & {
+function Details({ member, work, entry, save, remove, ask, close }: Pick<Props, 'member' | 'save' | 'remove' | 'ask'> & {
   work: Work, entry?: Entry, close: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -254,7 +259,7 @@ function Details({ work, entry, save, remove, ask, close }: Pick<Props, 'save' |
           <h2 id="la-work-title">{work.title}</h2>
           {work.authors.length > 0 && <p>{work.authors.join(', ')}</p>}
           <div className="la-controls">
-            {work.copy && <a className="la-btn la-primary" href={'/library/files/'+work.copy.sha256+'.pdf'} target="_blank" rel="noopener noreferrer">Read library PDF <BookOpen /></a>}
+            {work.copy && <ReaderEntry member={member} title={work.title} copy={work.copy} />}
             {external(work.url) && <a className="la-btn la-primary" href={external(work.url)} target="_blank" rel="noopener noreferrer">{!work.copy && !work.url.startsWith('https://openalex.org/') && (work.open || work.source==='PubMed Central') ? 'Read online' : 'View source'} <ExternalLink /></a>}
             {!work.copy && external(work.pdf) && work.pdf !== work.url && <a className="la-btn" href={external(work.pdf)} target="_blank" rel="noopener noreferrer">Open PDF <ExternalLink /></a>}
           </div>
@@ -296,10 +301,9 @@ function Details({ work, entry, save, remove, ask, close }: Pick<Props, 'save' |
   </dialog>
 }
 
-type Coverage={index?:{count:number;version:string;complete:boolean};copies:number}
 const emptyResults: Results = { items: [], warnings: [], more: false }
 
-function Catalog({ shelf, entries, save, remove, ask }: Props) {
+function Catalog({ member, shelf, entries, save, remove, ask }: Props) {
   const [coverage,setCoverage]=useState<Coverage>()
   useEffect(()=>{
     if(shelf)return
@@ -442,6 +446,9 @@ function Catalog({ shelf, entries, save, remove, ask }: Props) {
     <div className="la-top">
       <h1>{shelf ? 'Bookshelf' : 'Library'}</h1>
       {!shelf && coverage && <div className="la-editions">
+        {coverage.counts && <Collections data={coverage} browse={(source,category,sort)=>{
+          setKind(category); setFilters({source}); setPanel(false); setSort(sort); search('')
+        }}/>}
         {!!coverage.index?.count && <button type="button" onClick={()=>{
           setKind('nonfiction'); setFilters({source:'OpenAlex'}); setPanel(false); setSort('relevance');search('')
         }}><BookOpen />{coverage.index.count.toLocaleString()} OpenAlex book records</button>}
@@ -595,7 +602,7 @@ function Catalog({ shelf, entries, save, remove, ask }: Props) {
         })}
       </div>}
     {pager}
-    {detail && <Details key={detail.id} work={detail} entry={saved.get(detail.id)} save={save} remove={remove}
+    {detail && <Details key={detail.id} member={member} work={detail} entry={saved.get(detail.id)} save={save} remove={remove}
       ask={ask} close={() => setDetail(undefined)} />}
   </div>
 }

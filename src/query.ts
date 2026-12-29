@@ -28,45 +28,72 @@ function httpsUrl(value:unknown) {
 }
 
 function lookup(q:string, suggest:boolean) {
-  const s=q.trim().replace(/^https?:\/\/pmc\.ncbi\.nlm\.nih\.gov\/articles\/(PMC\d+)\/?$/i,'$1')
-    .replace(/^https?:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/(\d+)\/?$/i,'PMID:$1')
-    .replace(/^https?:\/\/(?:dx\.)?(?:doi\.org|openalex\.org|openlibrary\.org\/(?:works|books)|arxiv\.org\/(?:abs|pdf))\//i,'')
-    .replace(/^(?:doi|openalex|olid|arxiv)\s*:\s*/i,'').replace(/\.pdf$/i,'')
+  // A pasted source link can contain an edition slug, tracking parameters,
+  // a section anchor, or a percent-encoded identifier. Never fetch that URL.
+  let s=q.trim().replace(/^(?:doi|openalex|olid|arxiv)\s*:\s*/i,'')
+  if(/^https?:\/\//i.test(s)){
+    try {
+      const url=new URL(s)
+      if(url.username || url.password || url.port) return {type:'text',value:q}
+      s='https://'+url.hostname+decodeURIComponent(url.pathname)
+    } catch { return {type:'text',value:q} }
+    s=s.replace(/^https:\/\/(?:pmc\.ncbi\.nlm\.nih\.gov\/articles|www\.ncbi\.nlm\.nih\.gov\/pmc\/articles)\/(?:PMC)?(\d+)(?:\/pdf\/[^/]*)?\/?$/i,'PMC$1')
+      .replace(/^https:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/(\d+)\/?$/i,'PMID:$1')
+      .replace(/^https:\/\/(?:api\.)?openalex\.org\/(?:works\/)?(W\d+)\/?$/i,'$1')
+      .replace(/^https:\/\/openlibrary\.org\/(?:works|books)\/(OL\d+[WM])(?:\/.*)?$/i,'$1')
+      .replace(/^https:\/\/(?:www\.)?arxiv\.org\/(?:abs|pdf|html)\/(.+?)\/?$/i,'$1')
+      .replace(/^https:\/\/(?:dx\.)?doi\.org\//i,'')
+  }
+  if(/^https:\/\/directory\.doabooks\.org\//i.test(s)) s=s.replace(/\/$/,'')
   const handle=/^(?:doab[:# ]+|https?:\/\/directory\.doabooks\.org\/handle\/20\.500\.12854\/)(\d+(?:\.\d+)*)$/i.exec(s)
   if(handle) return {type:'doab',value:handle[1]}
-  const isbn=s.replace(/^isbn(?:-?1[03])?[\s:]+/i,'').replace(/[\s‐‑–-]/g,'').toUpperCase()
+  const isbn=s.replace(/^isbn(?:[- ]?1[03])?[\s:]+/i,'').replace(/[\s‐‑‒–—−-]/g,'').toUpperCase()
   if(isbnRE.test(isbn) || (/^\d{3,12}$/.test(isbn) && (suggest || /^97[89]/.test(isbn) || /^isbn/i.test(q)))) return {type:'isbn', value:isbn}
   if(/^OL\d+[WM]$/i.test(s)) return {type:'olid',value:s.toUpperCase()}
   if(/^W\d+$/i.test(s)) return {type:'openalex',value:s.toUpperCase()}
-  const numeric = /^(pmid|pmc|pmcid|otl|oclc|lccn)\s*[:#]?\s*(?:PMC)?(\d+)$/i.exec(s)
+  const numeric = /^(pmid|pmcid|pmc|otl|oclc|lccn|openstax)\s*[:#]?\s*(?:PMC)?(\d+)$/i.exec(s)
   if(numeric) return {type:numeric[1].toLowerCase().replace(/^pmc$/,'pmcid'),value:numeric[2]}
-  if(arxivRE.test(s)) return {type:'arxiv',value:s.replace(/v\d+$/i,'')}
+  const accession=s.replace(/\.pdf$/i,'')
+  if(arxivRE.test(accession)) return {type:'arxiv',value:accession.replace(/v\d+$/i,'')}
+  if(suggest && /^(?:\d{4}\.\d{1,3}|[a-z-]+(?:\.[a-z-]+)?\/\d{2,6})$/i.test(s)) return {type:'arxiv',value:s}
   if(/^10\.\d{4,9}\/[^\s|,]+$/i.test(s) || (suggest && /^10\.\d{4,9}\/?$/.test(s))) return {type:'doi',value:s.toLowerCase()}
   return {type:'text',value:q}
 }
 type Query = SearchInput & { page:number; key:ReturnType<typeof lookup> }
 type Page = {items:Work[]; nextCursor?:string; more:boolean; warning?:string; total?:number}
 const empty:Page = {items:[],more:false}
+function contributorMatch(names:string[],term?:string){
+  if(!term)return true
+  const parts=norm(term).split(' ')
+  // A reversed name or an omitted middle initial should still match. Keep
+  // each contributor separate so a first and last name cannot span authors.
+  return names.some(name=>{
+    const normalized=norm(name)
+    return parts.every(part=>normalized.includes(part))
+  })
+}
 function matches(w:Work,i:Query) {
   const has = (s:string,term?:string) => !term || norm(s).includes(norm(term))
   return (!i.kind || w.kind===i.kind) && (!i.source || w.source===i.source) &&
     (!i.language || w.language===i.language) && (!i.open || w.open) && (!i.pdf || !!w.pdf) &&
     (!i.yearFrom || (w.year??0)>=i.yearFrom) && (!i.yearTo || (w.year??Infinity)<=i.yearTo) &&
-    has(w.authors.join(' '),i.author) && has(w.publisher||'',i.publisher) && has([w.title,...w.subjects].join(' '),i.subject)
+    contributorMatch(w.authors,i.author) && has(w.publisher||'',i.publisher) && has([w.title,...w.subjects].join(' '),i.subject)
 }
 function localMatch(w:Work,q:Query) {
   const term = norm(q.key.value)
   if(!term) return !q.q
   if(q.key.type==='isbn') return [w.isbn,...w.identifiers||[]].some(value=>{
-    const candidate=value?.replace(/[\s‐‑–-]/g,'').toUpperCase()
+    const candidate=value?.replace(/[\s‐‑‒–—−-]/g,'').toUpperCase()
     return candidate && isbnRE.test(candidate) && candidate.startsWith(q.key.value)
   })
   if(q.key.type==='doi') return q.suggest ? w.doi?.toLowerCase().startsWith(q.key.value) : w.doi?.toLowerCase()===q.key.value
   const ids = [w.doi,w.isbn,...w.identifiers||[]].filter(Boolean).join(' ')
   if(q.key.type!=='text'){
-    const prefix=['openalex','olid'].includes(q.key.type)?'':q.key.type+':'
-    const expected=norm(prefix+q.key.value)
-    return [w.id,...w.identifiers||[]].some(id=>q.suggest ? norm(id).startsWith(expected) : norm(id)===expected)
+    const prefix=['openalex','olid'].includes(q.key.type)?'':q.key.type==='pmcid'?'PMC':q.key.type+':'
+    const canonical=(s:string)=>s.toLowerCase().replace(/^pmcid\s*:\s*(?:pmc)?/,'pmc')
+      .replace(/^(?:oa|ol):/,'').replace(/^pmc:/,'pmc')
+    const expected=canonical(prefix+q.key.value)
+    return [w.id,...w.identifiers||[]].some(id=>q.suggest ? canonical(id).startsWith(expected) : canonical(id)===expected)
   }
   const text=norm([w.title,...w.authors,w.publisher,...w.subjects,ids].join(' '))
   return term.split(' ').every(token=>text.includes(token))
@@ -104,4 +131,4 @@ function rank(items:Work[],i:Query,distinctEditions=false) {
 
 
 export type { Query, Page, Row }
-export { row,list,rows,plain,strings,norm,words,digitYear,languages,language,httpsUrl,lookup,matches,localMatch,doiOf,rank,isbnRE,arxivRE,empty }
+export { row,list,rows,plain,strings,norm,words,digitYear,languages,language,httpsUrl,lookup,matches,contributorMatch,localMatch,doiOf,rank,isbnRE,arxivRE,empty }

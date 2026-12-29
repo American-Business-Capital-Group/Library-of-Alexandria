@@ -14,7 +14,9 @@ export async function openStax(i: Query): Promise<Page> {
   for (const book of books) {
     if (!matches(book, i)) continue
     if (record) {
-      if (book.id === 'openstax:' + record[1]) found.push(book)
+      const key = 'openstax:' + record[1]
+      if (book.id === key) found.unshift(book)
+      else if (i.suggest && book.id.startsWith(key)) found.push(book)
     } else if (i.key.type === 'isbn') {
       // A printed copy and its digital edition can have different ISBNs.
       // Display the requested one and keep the other editions searchable.
