@@ -12,6 +12,7 @@ process.env.LIBRARY_DB = ':memory:'
 process.env.LIBRARY_KEY = randomBytes(32).toString('hex')
 
 const { hash } = await import('../server/auth.js')
+const { opaque, read, write } = await import('../server/store.js')
 const { desk } = await import('../server/desk.js')
 const origin = 'https://library.example.test'
 const endpoint = origin + '/api/desk'
@@ -92,17 +93,102 @@ test('shelves are private, support replacement and removal, and reject invalid e
   const {items} = await ok<Results>(await send('search',{ q:'',kind:'textbook' },first.cookie))
   assert.ok(items.length)
   const entry:Entry = { work:items[0], notes:'My reading notes', status:'Reading', savedAt:new Date().toISOString() }
-  const invalid = { ...entry,work:{ ...entry.work,url:'http://example.test/book' } }
+  const member = first.credentials.email
+  const invalid = { ...entry,member,work:{ ...entry.work,url:'http://example.test/book' } }
   assert.equal((await send('save',invalid,first.cookie)).status,400)
   assert.equal((await send('search',{q:'',page:0},first.cookie)).status,400)
-  assert.deepEqual((await ok<Pick<Desk,'entries'>>(await send('save',entry,first.cookie))).entries,[entry])
-  const revised = { ...entry,notes:'Finished',status:'Finished' }
-  assert.deepEqual((await ok<Pick<Desk,'entries'>>(await send('save',revised,first.cookie))).entries,[revised])
+  const [saved] = (await ok<Desk>(await send('save',{...entry,member},first.cookie))).entries
+  assert.ok(saved.revision)
+  assert.deepEqual(saved,{...entry,revision:saved.revision})
+  const revised = { ...saved,notes:'Finished',status:'Finished' }
+  const [latest] = (await ok<Desk>(await send('save',{...revised,member},first.cookie))).entries
+  assert.notEqual(latest.revision,saved.revision)
+  assert.deepEqual(latest,{...revised,revision:latest.revision})
   assert.deepEqual((await ok<Desk>(await send('session',{},second.cookie))).entries,[])
-  await ok(await send('remove',{ id:entry.work.id },second.cookie))
-  assert.deepEqual((await ok<Desk>(await send('session',{},first.cookie))).entries,[revised])
-  await ok(await send('remove',{ id:entry.work.id },first.cookie))
+  const removal={id:entry.work.id,revision:latest.revision,member}
+  assert.equal((await send('remove',removal,second.cookie)).status,409)
+  assert.deepEqual((await ok<Desk>(await send('session',{},first.cookie))).entries,[latest])
+  await ok(await send('remove',removal,first.cookie))
   assert.deepEqual((await ok<Desk>(await send('session',{},first.cookie))).entries,[])
+})
+
+const sample:Entry = {
+  work:{id:'book-1',title:'Test book',kind:'nonfiction',authors:[],source:'Test',url:'https://example.test/',open:true,subjects:[]},
+  notes:'My old note',status:'Reading',savedAt:'2026-01-02T03:04:05.000Z'
+}
+test('a stale bookmark, edit or removal cannot replace newer notes or restore a deletion',async()=>{
+  const {credentials,cookie}=await register('tabs','192.0.2.8')
+  const member=credentials.email
+  const [old]=(await ok<Desk>(await send('save',{...sample,member},cookie))).entries
+  const other=await send('login',credentials)
+  assert.deepEqual((await ok<Desk>(other)).entries,[old])
+  const [latest]=(await ok<Desk>(await send('save',{...old,member,notes:'New note',status:'Finished'},sessionCookie(other)))).entries
+  const staleDelete={member,id:old.work.id,revision:old.revision}
+  for(const [action,data] of [
+    ['save',{...sample,member,notes:'',status:'Want to read'}],
+    ['save',{...old,member,notes:'Another change'}],
+    ['remove',staleDelete],
+    ['remove',{member,id:old.work.id}]
+  ] as const){
+    const result=await send(action,data,cookie)
+    assert.equal(result.status,409)
+    assert.deepEqual((await result.json()).entries,[latest])
+  }
+  await ok(await send('remove',{...staleDelete,revision:latest.revision},cookie))
+  const stale=await send('save',{...latest,member},cookie)
+  assert.equal(stale.status,409)
+  assert.deepEqual((await stale.json()).entries,[])
+  const [recreated]=(await ok<Desk>(await send('save',{...sample,member},cookie))).entries
+  assert.notEqual(recreated.revision,old.revision)
+  assert.equal((await send('remove',staleDelete,cookie)).status,409)
+  assert.deepEqual((await ok<Desk>(await send('session',{},cookie))).entries,[recreated])
+})
+
+test('switching accounts in a second tab never writes or returns the other shelf',async()=>{
+  const a=await register('member-a','192.0.2.9'),b=await register('member-b','192.0.2.10')
+  const member=a.credentials.email
+  const [secret]=(await ok<Desk>(await send('save',{...sample,member:b.credentials.email,notes:'Second account'},b.cookie))).entries
+  for(const [action,data] of [
+    ['save',{...sample,member,work:{...sample.work,id:'new'}}],
+    ['save',{...sample,member}],
+    ['remove',{id:secret.work.id,member,revision:secret.revision}]
+  ] as const){
+    const response=await send(action,data,b.cookie)
+    assert.equal(response.status,409)
+    assert.deepEqual(Object.keys(await response.json()),['error'])
+  }
+  assert.equal((await send('save',sample,b.cookie)).status,428)
+  assert.equal((await send('remove',{id:secret.work.id},b.cookie)).status,428)
+  assert.deepEqual((await ok<Desk>(await send('session',{},b.cookie))).entries,[secret])
+  assert.deepEqual((await ok<Desk>(await send('session',{},a.cookie))).entries,[])
+})
+
+test('old entries are readable without a migration and independent titles can change',async()=>{
+  const {credentials,cookie}=await register('prior','192.0.2.11')
+  const member=credentials.email,path='shelves/'+opaque('account:'+member)
+  await write(path,[sample])
+  const [legacy]=(await ok<Desk>(await send('session',{},cookie))).entries
+  assert.ok(legacy.revision)
+  assert.deepEqual((await read<Entry[]>(path))?.value,[sample])
+  const [second]=(await ok<Desk>(await send('save',{...sample,member,work:{...sample.work,id:'book-2'}},cookie))).entries
+  const [edited,kept]=(await ok<Desk>(await send('save',{...legacy,member,notes:'New'},cookie))).entries
+  assert.deepEqual(kept,second)
+  assert.equal(edited.notes,'New')
+  assert.equal(edited.savedAt,sample.savedAt)
+  assert.notEqual(edited.revision,legacy.revision)
+  assert.equal((await send('save',{...legacy,member},cookie)).status,409)
+  assert.deepEqual((await read<Entry[]>(path))?.value,[edited,second])
+})
+
+test('two simultaneous saves based on the same revision have one winner',async()=>{
+  const {credentials,cookie}=await register('simultaneous','192.0.2.12')
+  const member=credentials.email
+  const [base]=(await ok<Desk>(await send('save',{...sample,member},cookie))).entries
+  const replies=await Promise.all(['A','B'].map(notes=>send('save',{...base,member,notes},cookie)))
+  assert.deepEqual(replies.map(r=>r.status).sort(),[200,409])
+  const entries=(await ok<Desk>(await send('session',{},cookie))).entries
+  for(const reply of replies)assert.deepEqual((await reply.json()).entries,entries)
+  assert.ok(['A','B'].includes(entries[0].notes))
 })
 
 test('quote validation and status changes stay inside the owner workflow', async () => {

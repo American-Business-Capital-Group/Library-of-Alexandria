@@ -16,7 +16,7 @@ export interface Results {
  archive?:{version:string;complete:boolean};
  direct?:Array<{feed:'books'|'papers'|'arxiv';fallback:Work[];hasMore:boolean}>; omitIds?:string[];
  items:Work[]; warnings:string[]; more:boolean; sourceTotal?:number; next?:Cursors }
-export type Entry = {work:Work; notes:string; status:'Want to read'|'Reading'|'Finished'; savedAt:string}
+export type Entry = {work:Work; notes:string; status:'Want to read'|'Reading'|'Finished'; savedAt:string; revision?:string}
 export interface User {firstName:string;lastName:string;email:string;phone:string;city:string;state:string;country:string;admin:boolean}
 export const models = ['Language model','Reasoning model','Embedding model','Multimodal model','Classifier','Other'] as const
 export const collections = ['Nonfiction books','Textbooks','Academic papers','Reference works','Mixed collection','Other'] as const

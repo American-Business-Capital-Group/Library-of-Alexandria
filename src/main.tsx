@@ -1,10 +1,10 @@
-import {useEffect,useState, type FormEvent,type ReactNode} from 'react'
+import {useEffect,useRef,useState, type FormEvent,type ReactNode} from 'react'
 import {createRoot} from 'react-dom/client'
 import {LibraryBig,BookMarked,MessagesSquare,Inbox,UserRound,LogOut,ScrollText,KeyRound,EyeOff,Eye,Mail,ShieldCheck,BookOpen,ChevronRight,Menu,X,CodeXml,ArrowUpRight,ArrowLeft} from 'lucide-react'
 import '@fontsource-variable/inter'
 import '@fontsource-variable/cinzel'
 import './style.css'
-import {api} from './api'
+import {api,ShelfConflict} from './api'
 import type {Desk,Entry,User,Work} from './types'
 import Library from './Library'
 import {Requests,Order,Research,Privacy,Account} from './Study'
@@ -49,6 +49,7 @@ function Auth({enter,alert}:{enter:(d:Desk)=>void;alert:string}){
 }
 type Section='Library'|'Bookshelf'|'Local AI'|'AI training data'|'Quote inbox'|'Account'
 function App(){
+ const shelfBusy=useRef(false)
  const [desk,setDesk]=useState<Desk|null>(null),[error,setError]=useState(''),[page,setPage]=useState<Section>('Library'),[menu,open]=useState(false),[selected,select]=useState<Work>(),[privacy,notice]=useState(false)
  function change(p:Section){setPage(p);open(false);if(p!=='Local AI')select(undefined);window.scrollTo(0,0)}
  function clear(message=''){
@@ -75,11 +76,21 @@ function App(){
  function nav(p:Section,icon:ReactNode){
    return <button key={p} aria-current={page===p?'page':undefined} onClick={()=>change(p)}>{icon}{p}{p==='Bookshelf'&&<span>{desk?.entries.length}</span>}</button>
  }
- async function update(action:string,data:unknown){
-   const r=await api<{entries:Entry[]}>(action,data)
-   setDesk(d=>d?.user===user?{user,entries:r.entries}:d)
+ async function update(action:'save'|'remove',entry:Entry){
+   if(shelfBusy.current)throw new Error('Another bookshelf change is in progress. Try again in a moment.')
+   shelfBusy.current=true
+   const apply=(entries:Entry[])=>setDesk(d=>d?.user===user?{...d,entries}:d)
+   const data=action==='save'?entry:{id:entry.work.id,revision:entry.revision}
+   try{
+     const {entries}=await api<{entries:Entry[]}>(action,{...data,member:user.email})
+     apply(entries)
+     return entries
+   }catch(e){
+     if(e instanceof ShelfConflict)apply(e.entries)
+     throw e
+   }finally{shelfBusy.current=false}
  }
- const library=<Library key={page} member={user.email} shelf={page==='Bookshelf'} entries={desk.entries} save={(entry:Entry)=>update('save',entry)} remove={id=>update('remove',{id})} ask={work=>{select(work);change('Local AI')}}/>
+ const library=<Library key={user.email+'|'+page} member={user.email} shelf={page==='Bookshelf'} entries={desk.entries} save={entry=>update('save',entry)} remove={entry=>update('remove',entry)} ask={work=>{select(work);change('Local AI')}}/>
  async function logout(){try{await api('logout');clear()}catch(e){setError((e as Error).message)}}
  return <div className={'workspace '+(menu?'nav-open':'')}>
  <div className="mobile-head"><button onClick={()=>open(!menu)} aria-label={menu?'Close navigation':'Open navigation'}>{menu?<X/>:<Menu/>}</button><span>{title}</span><img src="/badge.png" width="44" alt=""/></div>

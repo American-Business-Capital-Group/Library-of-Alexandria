@@ -52,6 +52,10 @@ Last page and bookmarks stay in this browser, separated by account and edition. 
 
 Book identifiers work on the Bookshelf, too. As you type, suggestions show matching prefixes. Submit the full identifier for a specific edition. Free-text shelf searches include private notes and run entirely in your browser.
 
+If another tab or device changes a saved work while you edit it, the bookshelf keeps your draft open for comparison. **Use saved version** discards your edits after confirmation. **Keep editing my draft** lets you merge notes and save again. If someone removed the work, you can accept the removal or add it back. Changes to other titles stay intact.
+
+After upgrading from v1.09 or earlier, copy unsaved notes before reloading open tabs. Shelf writes now require the signed-in member’s email and the revision returned for an existing item. Omit the revision only when adding a new work.
+
 An OpenAlex book can link to a reviewed library copy by its verified work ID. For an edition without that ID, the library requires a unique DOI, the same normalized title and compatible ISBN metadata. When the browser retrieves book metadata directly, it checks a page of identifiers and titles with the library for matching copies. Unconfirmed matches keep the original source links.
 
 ## Catalog coverage
@@ -127,4 +131,4 @@ For hosted builds see [the Worker instructions](extras/site/README.md). The opti
 
 The source code is available under the [MIT License](LICENSE). American Business Capital Group, Inc. retains its name, badge and brand rights. Replace branding when distributing an independent service. Fonts, model weights, linked publications and datasets retain their own licenses. The app includes no full-text archive, production records, administrator credentials or model weights.
 
-The Library of Alexandria v1.09 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved
+The Library of Alexandria v1.10 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved

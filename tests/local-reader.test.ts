@@ -68,7 +68,7 @@ test('a local library session can save a hosted book and reopen the unchanged PD
   const {items} = await response.json() as {items:Work[]}
   assert.equal(items[0].copy?.sha256, hash)
   const entry = {work:items[0], notes:'Private thought', status:'Reading', savedAt:new Date().toISOString()}
-  assert.equal((await post('save', entry)).status, 200)
+  assert.equal((await post('save', {...entry, member:'test@example.test'})).status, 200)
   const {entries} = await (await post('session', {})).json() as {entries:Entry[]}
   assert.equal(entries[0].work.copy?.sha256, hash)
   const full = await read({cookie:'other=test; ' + cookie, origin})

@@ -21,6 +21,11 @@ const query=z.object({cursors:z.object({books:cursor,papers:cursor,arxiv:cursor,
 const link=z.string().max(4096).url().regex(/^https:\/\//i)
 const book=z.object({id:text(256),title:text(1000),kind,authors:z.array(text(450)).max(60),source:text(),url:link,open:z.boolean(),pdf:link.optional(),cover:link.optional(),year:z.number().int().optional(),language:opt,subjects:z.array(text(400)).max(80),publisher:z.string().max(1000).optional(),isbn:opt,doi:z.string().max(350).optional(),identifiers:z.array(text(500)).max(40).optional(),description:z.string().max(6000).optional()})
 const entry=z.object({work:book,notes:z.string().max(10000),status:z.enum(['Reading','Want to read','Finished']),savedAt:z.string().datetime()})
+const shelfEdit=z.object({member:email.optional(),revision:z.union([z.literal('initial'),z.uuid()]).optional()})
+// Existing shelves need no migration. Only a successful write creates a new
+// revision. The absence of a revision in a request means "add if absent".
+const revisionOf=(item?:Entry)=>item ? item.revision??'initial' : undefined
+const shelfView=(items:Entry[])=>withEditions(items.map(item=>({...item,revision:revisionOf(item)})))
 const quote=z.object({firstName:text(),lastName:text(),phone,email,company:text(200),address:text(500),website:link.or(z.literal('')),ein:z.string().regex(/^\d{2}-?\d{7}$/),model:z.enum(models),works:z.enum(collections),tokens:z.string().regex(/^[1-9]\d{0,20}$/),notes:z.string().max(4000)})
 const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}
 export async function desk(req:Request,ip:string){
@@ -34,7 +39,7 @@ export async function desk(req:Request,ip:string){
   const raw=await req.text()
   if(raw.length>80000)throw new Problem(413,'Please shorten your submission.')
   const {action,data}=z.object({action:text(32),data:z.unknown()}).parse(JSON.parse(raw))
-  const shelf=async(id:string)=>withEditions((await read<Entry[]>('shelves/'+id))?.value||[])
+  const shelf=async(id:string)=>shelfView((await read<Entry[]>('shelves/'+id))?.value||[])
   if(action==='register'||action==='login'){
    await limit('auth:'+ip,20,600000,true)
    if(action==='register')await limit('register:'+ip,5,3600000,true)
@@ -62,14 +67,32 @@ export async function desk(req:Request,ip:string){
     return json({ok:true})
   }
   if(action==='save'||action==='remove'){
-   const path='shelves/'+id, row=await read<Entry[]>(path)
+   const {member,revision}=shelfEdit.parse(data)
+   if(!member)throw new Problem(428,'Copy any unsaved notes, then reload this tab to update your bookshelf.')
+   // Another tab may have switched the browser cookie to a different reader.
+   // Never return that account's shelf to the stale page.
+   if(member!==user.email)throw new Problem(409,'The signed-in account changed. Copy any unsaved notes, then sign in to your original account.')
    const next=action==='save'?entry.parse(data):undefined
    const target=next?.work.id??z.object({id:text(256)}).parse(data).id
-   const items=(row?.value||[]).filter(e=>e.work.id!==target)
-   if(next)items.unshift(next)
-   if(Buffer.byteLength(JSON.stringify(items))>3000000)throw new Problem(413,'Your bookshelf is full. Export and remove older titles first.')
-   await write(path,items,row?.version)
-   return json({entries:await withEditions(items)})
+   const path='shelves/'+id
+   for(let attempt=0;attempt<2;attempt++){
+    const row=await read<Entry[]>(path), current=row?.value||[]
+    const saved=current.find(e=>e.work.id===target)
+    if(revision!==revisionOf(saved)||(!next&&!saved)){
+     return json({error:'This work changed elsewhere. Your bookshelf now shows the latest version.',entries:await shelfView(current)},409)
+    }
+    const items=current.filter(e=>e.work.id!==target)
+    if(next)items.unshift({...next,revision:randomUUID()})
+    if(Buffer.byteLength(JSON.stringify(items))>3000000)throw new Problem(413,'Your bookshelf is full. Export and remove older titles first.')
+    try{await write(path,items,row?.version)}
+    catch(e){
+     // A simultaneous edit to a different title can be safely merged once
+     // we have read the shelf again and rechecked the original revision.
+     if(e instanceof Conflict&&!attempt)continue
+     throw e
+    }
+    return json({entries:await shelfView(items)})
+   }
   }
   if(action==='quote'){
    const details=quote.parse(data)

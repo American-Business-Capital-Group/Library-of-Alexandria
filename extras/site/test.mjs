@@ -125,15 +125,24 @@ try {
   const work = (await post('search',{q:''})).items[0]
   const note = random()
   const entry = {work, notes:note, status:'Reading', savedAt:new Date().toISOString()}
-  assert.equal((await post('save',entry)).entries[0].notes,note)
+  const member = profile.email
+  const [savedEntry] = (await post('save',{...entry,member})).entries
+  assert.equal(savedEntry.notes,note)
+  assert.ok(savedEntry.revision)
+  assert.deepEqual((await post('save',{...entry,notes:'',member},409)).entries,[savedEntry])
+  const [updated] = (await post('save',{...savedEntry,member,status:'Finished'})).entries
+  assert.notEqual(updated.revision,savedEntry.revision)
+  assert.deepEqual((await post('remove',{id:work.id,revision:savedEntry.revision,member},409)).entries,[updated])
+  assert.deepEqual(Object.keys(await post('save',{...entry,member:'other@example.test'},409)),['error'])
   const request = await post('quote',{ firstName:'Example', lastName:'One', email:profile.email,
     phone:profile.phone, company:'Test Co', address:'Sample address', website:'', ein:'123456789',
     model:'Language model', works:'Textbooks', tokens:'100000', notes:'Synthetic only' })
   await post('logout')
   assert.equal((await post('session')).user, null)
   await post('login',{email:profile.email, password:random()},401)
-  assert.equal((await post('login',{email:profile.email,password:userPassword})).entries[0].notes,note)
-  assert.equal((await post('remove',{id:work.id})).entries.length,0)
+  assert.deepEqual((await post('login',{email:profile.email,password:userPassword})).entries,[updated])
+  assert.equal((await post('remove',{id:work.id,revision:updated.revision,member})).entries.length,0)
+  assert.deepEqual((await post('save',{...updated,member},409)).entries,[])
   await post('logout')
   assert.equal((await post('login',{email:admin.email,password})).user.admin,true)
   assert.equal((await admit(addition,'https://another.example')).status,403)

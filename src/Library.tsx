@@ -7,7 +7,7 @@ import {
   LibraryBig, List, LoaderCircle, MessageSquareText, Orbit, Search, ShieldCheck, SlidersHorizontal,
   Telescope, Trash2, X,
 } from 'lucide-react'
-import {api} from './api'
+import {api,ShelfConflict} from './api'
 import { catalogSearch } from './discovery'
 import type { Entry, Kind, Results, SearchInput, Work } from './types'
 import {ReaderEntry} from './Reader'
@@ -21,8 +21,8 @@ interface Props {
   member: string
   shelf: boolean
   entries: Entry[]
-  save: (entry: Entry) => Promise<void>
-  remove: (id: string) => Promise<void>
+  save: (entry: Entry) => Promise<Entry[]>
+  remove: (entry: Entry) => Promise<Entry[]>
   ask: (work: Work) => void
 }
 
@@ -169,12 +169,15 @@ function Details({ member, work, entry, save, remove, ask, close }: Pick<Props, 
   work: Work, entry?: Entry, close: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  // A shelf refresh must never silently rebase an open draft.
+  const [base, setBase] = useState(entry)
   const [notes, setNotes] = useState(entry?.notes ?? '')
   const [status, setStatus] = useState<Entry['status']>(entry?.status ?? 'Want to read')
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState('')
   const [manualCopy, setManualCopy] = useState(false)
-  const dirty = notes !== (entry?.notes ?? '') || status !== (entry?.status ?? 'Want to read')
+  const dirty = notes !== (base?.notes ?? '') || status !== (base?.status ?? 'Want to read')
+  const conflict = base?.revision !== entry?.revision
   const identifiers = Array.from(new Set(work.identifiers)).filter(n => n !== work.doi && n !== work.isbn)
   const properties = [
     ['Publisher', work.publisher], ['Year', work.year],
@@ -192,19 +195,31 @@ function Details({ member, work, entry, save, remove, ask, close }: Pick<Props, 
   function leave(next = close) {
     if (!saving && (!dirty || window.confirm('Discard unsaved changes?'))) next()
   }
+  function review(keepDraft: boolean) {
+    if (!keepDraft) {
+      if (dirty && !window.confirm('Discard your draft and use the latest bookshelf version?')) return
+      setNotes(entry?.notes ?? '')
+      setStatus(entry?.status ?? 'Want to read')
+    }
+    setBase(entry)
+    setNotice('')
+  }
   async function update(deleting = false) {
+    if (saving || conflict) return
     if (deleting && !window.confirm('Remove this work and its notes from your bookshelf?')) return
     setSaving(true)
     setNotice('')
     try {
       if (deleting) {
-        await remove(work.id)
+        if (!base) return
+        await remove(base)
         close()
       } else {
-        await save({ ...(entry ?? initialEntry(work)), notes, status })
+        const entries = await save({ ...(base ?? initialEntry(work)), notes, status })
+        setBase(entries.find(item => item.work.id === work.id))
         setNotice('Saved to your bookshelf.')
       }
-    } catch (error) { setNotice(errorText(error)) }
+    } catch (error) { if (!(error instanceof ShelfConflict)) setNotice(errorText(error)) }
     finally { setSaving(false) }
   }
   async function copy() {
@@ -257,12 +272,23 @@ function Details({ member, work, entry, save, remove, ask, close }: Pick<Props, 
             placeholder="Add a thought, question or page reference…"
             onChange={e => { setNotes(e.target.value); setNotice('') }} />
         </label>
+        {conflict && <div className="la-review">
+          <strong role="alert">{entry ? 'This work changed on another screen.' : 'This work was removed from your bookshelf.'}</strong>
+          {entry && <label>Latest saved notes · {entry.status}
+            <textarea readOnly rows={3} value={entry.notes} placeholder="No notes saved" />
+          </label>}
+          {dirty && <span>{entry ? 'Your draft is still above. You can combine the notes before saving.' : 'You can keep editing your draft and add this work again.'}</span>}
+          <div className="la-controls">
+            <button className="la-btn" onClick={() => review(false)}>{entry ? 'Use saved version' : 'Accept removal'}</button>
+            {dirty && <button className="la-link" onClick={() => review(true)}>Keep editing my draft</button>}
+          </div>
+        </div>}
         <div className="la-controls">
-          <button className="la-btn la-primary" onClick={() => update()} disabled={saving || (!!entry && !dirty)}>
+          <button className="la-btn la-primary" onClick={() => update()} disabled={saving || conflict || (!!entry && !dirty)}>
             {saving ? <LoaderCircle className="la-spin" /> : entry && !dirty ? <Check /> : <Bookmark />}
             {entry ? dirty ? 'Save changes' : 'Saved' : 'Save to bookshelf'}
           </button>
-          {entry && <button className="la-link" onClick={() => update(true)} disabled={saving}><Trash2 />Remove</button>}
+          {entry && <button className="la-link" onClick={() => update(true)} disabled={saving || conflict}><Trash2 />Remove</button>}
           {notice && <span role="status">{notice}</span>}
         </div>
       </div>

@@ -349,6 +349,7 @@
 .la-detail .la-cite { gap: 0 23px; padding-top: 8px; border-top: var(--la-border); }
 .la-dialog textarea { resize: vertical; }
 .la-note { display: grid; gap: 12px; margin-bottom: 22px; padding: 16px; }
+.la-review { display: grid; gap: 10px; min-width: 0; border-left: 3px solid var(--la-deep); padding-left: 12px; color: var(--navy); font-size: 14px; line-height: 1.5; }
 .la-note .la-status { grid-template-columns: auto 1fr; align-items: center; gap: 14px; }
 .la-status select { max-width: 225px; }
 .la-note [role=status] { color: var(--la-deep); font-size: 13px; }
