@@ -1,8 +1,10 @@
 import {onHold} from './publication-holds.js'
 import {editionLanguage} from './edition-languages.js'
+import {doabLanguages} from './doab-languages.js'
 import type { Entry, Results, SearchInput, Work } from '../src/types.js'
 import {lookup,localMatch,matches,norm,rank,isbnRE,type Query} from '../src/query.js'
 import {catalogObject} from './catalog-db.js'
+import {findIsbn,normalizeIsbn} from '../src/isbn.js'
 
 const ttl=30000
 const copies='Hosted books'
@@ -81,8 +83,8 @@ export function matchBook(keys:Keys,records:Map<string,Work>):Work['copy'] {
   const byDoi=index.get(doi)
   if(!byDoi || alex(byDoi) || !norm(keys.title) || norm(byDoi.title)!==norm(keys.title))return
   if(keys.language && byDoi.language && keys.language!==byDoi.language)return
-  const codes=[byDoi.isbn,...byDoi.identifiers||[]].filter(code=>code && isbnRE.test(code))
-  if(keys.isbn && codes.length && !codes.includes(keys.isbn))return
+  const codes=[byDoi.isbn||'',...byDoi.identifiers||[]].map(normalizeIsbn).filter(code=>isbnRE.test(code))
+  if(keys.isbn && codes.length && !findIsbn(codes,normalizeIsbn(keys.isbn)))return
   return byDoi.copy
 }
 function decorate(w:Work,records:Map<string,Work>){
@@ -117,5 +119,13 @@ export async function catalogForReader(input:SearchInput, direct:boolean|undefin
 export async function withEditions(items:Entry[]){
   if(!items.length)return items
   const records=await editions().catch(()=>undefined)
-  return records?.size?items.map(e=>({...e,work:decorate(e.work,records)})):items
+  return items.map(entry=>{
+    let work=records?.size?decorate(entry.work,records):entry.work
+    // Rebuild catalog languages on read, including for books saved before
+    // language filtering. Never rewrite the member's stored entry or notes.
+    if(work.id.startsWith('doab:') && work.source==='Directory of Open Access Books'){
+      work={...work,...doabLanguages(work.id.slice(5))}
+    }
+    return {...entry,work}
+  })
 }

@@ -1,12 +1,13 @@
 import type { Work } from '../src/types.js'
 import { norm, type Query, type Page } from './catalog.js'
 import { contributorMatch } from '../src/query.js'
+import { findIsbn } from '../src/isbn.js'
 import { otlRows, type OtlRow } from './otl-data.js'
 
 const source = 'Open Textbook Library'
 
 function work([id, title, authors, year, language, publisher, subjects, isbns, slug, pdf]: OtlRow, i: Query): Work {
-  const isbn = i.key.type === 'isbn' ? isbns.find(code => code.startsWith(i.key.value)) : isbns[0]
+  const isbn = i.key.type === 'isbn' ? findIsbn(isbns, i.key.value, i.suggest) : isbns[0]
   return { id: 'otl:' + id, title, authors, kind: 'textbook', source, open: true, language, subjects, isbn,
     year: year ?? undefined, publisher: publisher ?? undefined, pdf: pdf ?? undefined,
     identifiers: ['OTL:' + id, ...isbns.filter(code => code !== isbn)],
@@ -34,7 +35,7 @@ export async function indexedOtl(i: Query): Promise<Page> {
   const found = (index ??= makeIndex()).filter(entry => {
     const [id, , , year, lang, , , isbns, , pdf] = entry.row
     if (type === 'otl' && !(i.suggest ? String(id).startsWith(value) : String(id)===value)) return false
-    if (type === 'isbn' && !isbns.some(isbn => isbn.startsWith(value))) return false
+    if (type === 'isbn' && !findIsbn(isbns, value, i.suggest)) return false
     return (!i.language || lang === i.language) && (!i.pdf || !!pdf) &&
       (!i.yearFrom || (year ?? 0) >= i.yearFrom) && (!i.yearTo || (year ?? Infinity) <= i.yearTo) &&
       contributorMatch(entry.row[2],i.author) && (!publisher || entry.publisher.includes(publisher)) &&

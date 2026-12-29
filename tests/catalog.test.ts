@@ -56,14 +56,15 @@ test('Open Library excludes fiction, distinguishes textbooks and keeps the searc
   let query=''
   t.mock.method(globalThis,'fetch',async(input:URL)=>{
     query=input.searchParams.get('q')||''
-    return Response.json({numFound:3,docs:[
+    return Response.json({numFound:4,docs:[
       {key:'/works/OL1W',title:'Accepted',author_name:['J. Jones'],subject:['Science','Textbooks'],isbn:['9781234567890','9781234567897'],language:['eng']},
       {key:'/works/OL2W',title:'Rejected',subject:['Science fiction','History']},
       {key:'/works/OL3W',title:'Untyped',subject:[]},
+      {key:'/works/OL4W',title:'Unrelated edition',subject:['Science'],isbn:['9781234567890']},
     ]})
   })
   const {items}=await search({q:'ISBN-13: 978-1-234-56789-7',source:'Open Library'})
-  assert.equal(query,'isbn:9781234567897')
+  assert.equal(query,'(isbn:9781234567897 OR isbn:123456789X)')
   assert.equal(items.length,1)
   assert.equal(items[0].kind,'textbook')
   assert.equal(items[0].isbn,'9781234567897')

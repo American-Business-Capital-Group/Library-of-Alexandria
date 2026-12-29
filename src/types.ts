@@ -2,7 +2,7 @@ export type Kind = 'nonfiction'|'textbook'|'paper'
 export interface Work {
  copy?:{sha256:string;bytes:number;pages:number;license:string;licenseUrl:string;credit:string;original?:string}
  id:string; title:string; authors:string[]; kind:Kind; year?:number; publisher?:string;
- source:string; url:string; pdf?:string; open:boolean; language?:string; subjects:string[];
+ source:string; url:string; pdf?:string; open:boolean; language?:string; otherLanguages?:string[]; subjects:string[];
  isbn?:string; doi?:string; identifiers?:string[]; description?:string; cover?:string
 }
 export type Cursors = Partial<Record<'books'|'papers'|'arxiv'|'pmc',string>>

@@ -4,13 +4,13 @@ import {
   httpsUrl, norm, doiOf, matches, localMatch, rank,
 } from './catalog.js'
 import { doabSelection } from './doab-selection.js'
+import { findIsbn, isbnRE, normalizeIsbn } from '../src/isbn.js'
 
 // OpenAlex indexes DOAB as a repository. A publisher's primary location alone
 // doesn't establish DOAB membership. Check the repository on each result too.
 const repository = 'S4306400539'
 const source = 'Directory of Open Access Books'
 const pageSize = (i: Query) => i.source && !i.suggest ? 20 : 8
-const isbnPattern = /^(?:97[89]\d{10}|\d{9}[\dX])$/
 const empty = {items:[],more:false}
 
 function asBook(r: Record<string,unknown>, i: Query): Work | undefined {
@@ -24,8 +24,10 @@ function asBook(r: Record<string,unknown>, i: Query): Work | undefined {
   const url = handle ? 'https://directory.doabooks.org/handle/20.500.12854/'+handle :
     doi ? 'https://doi.org/'+doi : 'https://openalex.org/'+key
   const pdf = httpsUrl(row(r.best_oa_location).pdf_url)
-  const isbns = strings(row(r.ids).isbn).map(s=>s.replace(/[-\s]/g,'')).filter(s=>isbnPattern.test(s))
-  const isbn = i.key.type==='isbn' ? isbns.find(n=>n.startsWith(i.key.value)) : isbns[0]
+  const raw = row(r.ids).isbn
+  const isbns = strings(Array.isArray(raw)?raw:[raw]).map(normalizeIsbn).filter(s=>isbnRE.test(s))
+  const isbn = i.key.type==='isbn' ? findIsbn(isbns,i.key.value) : isbns[0]
+  if(i.key.type==='isbn' && !isbn) return
   const topic = row(r.primary_topic)
   const authors = rows(r.authorships).map(a=>plain(row(a.author).display_name || a.raw_author_name)).filter(Boolean)
   const publisher = plain(row(row(r.primary_location).source).host_organization_name)
@@ -39,9 +41,7 @@ function asBook(r: Record<string,unknown>, i: Query): Work | undefined {
 }
 
 function selection(i: Query): Page {
-  const books = rank(doabSelection.filter(w=>matches(w,i) && (
-    i.key.type==='isbn' ? [w.isbn,...w.identifiers||[]].some(n=>n?.startsWith(i.key.value)) : localMatch(w,i)
-  )),i)
+  const books = rank(doabSelection.filter(w=>matches(w,i) && localMatch(w,i)),i)
   const size = pageSize(i)
   const start = (i.page-1)*size
   return {items:books.slice(start,start+size),more:books.length>start+size,total:books.length}
@@ -52,7 +52,7 @@ export async function doab(i: Query): Promise<Page> {
   const filters = ['locations.source.id:'+repository,'type:book']
   if(type==='isbn') {
     // The remote ISBN field only accepts complete identifiers.
-    if(!isbnPattern.test(value)) return selection(i)
+    if(!isbnRE.test(value)) return selection(i)
     filters.push('isbn:'+value)
   } else if(type==='openalex') filters.push('openalex:'+value)
   else if(type==='doi') filters.push((i.suggest?'doi_starts_with:':'doi:')+value)

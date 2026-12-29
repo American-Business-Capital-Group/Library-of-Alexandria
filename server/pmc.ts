@@ -1,4 +1,5 @@
 import type { Work } from '../src/types.js'
+import {languageNames as codes,languages as iso} from '../src/languages.js'
 import type { Query, Page } from './catalog.js'
 import { digitYear, doiOf, language, matches, norm, plain, request, row, rows, strings } from './catalog.js'
 
@@ -18,11 +19,6 @@ async function ncbi(method: 'esearch'|'esummary', params: Record<string,string>,
   return data
 }
 
-const codes: Record<string,string> = {
-  en:'English', es:'Spanish', fr:'French', de:'German', it:'Italian', pt:'Portuguese',
-  nl:'Dutch', pl:'Polish', sv:'Swedish', ru:'Russian', uk:'Ukrainian', tr:'Turkish',
-  ar:'Arabic', he:'Hebrew', hi:'Hindi', zh:'Chinese', ja:'Japanese', ko:'Korean',
-}
 const numeric = /^\d{1,12}$/
 const empty: Page = { items:[], more:false }
 
@@ -112,11 +108,6 @@ async function ncbiPage(i: Query): Promise<Page> {
 // Europe PMC also indexes abstracts, patents and preprints outside NCBI's
 // collection. Require IN_PMC in the query and confirm membership per record.
 const ebi = 'https://www.ebi.ac.uk/europepmc/webservices/rest/search'
-const iso: Record<string,string> = {
-  en:'eng', es:'spa', fr:'fre', de:'ger', it:'ita', pt:'por', nl:'dut', pl:'pol',
-  sv:'swe', ru:'rus', uk:'ukr', tr:'tur', ar:'ara', he:'heb', hi:'hin', zh:'chi',
-  ja:'jpn', ko:'kor',
-}
 function europeQuery(i:Query) {
   const {type,value} = i.key
   const parts = ['IN_PMC:Y']

@@ -1,6 +1,7 @@
 import type { SearchInput, Work } from './types.js'
+import {findIsbn, isbnRE, normalizeIsbn} from './isbn.js'
+import {languages, shortCodes} from './languages.js'
 const OL = 'Open Library'
-const isbnRE = /^(?:97[89]\d{10}|\d{9}[\dX])$/
 const arxivRE = /^(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z-]+)?\/\d{7})(?:v\d+)?$/i
 type Row = Record<string,unknown>
 const row = (v:unknown): Row => v && typeof v==='object' ? v as Row : {}
@@ -12,12 +13,9 @@ const strings = (v:unknown) => list(v).map(x=>plain(x)).filter(Boolean)
 const norm = (s:string) => s.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()
 const words = (s?:string) => (s||'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()
 const digitYear = (value:unknown) => /^\d{1,4}$/.test(String(value)) && Number(value)>0 ? Number(value) : undefined
-const languages:Record<string,string> = {en:'eng', es:'spa', de:'ger', fr:'fre', it:'ita', pt:'por', ja:'jpn', zh:'chi', ru:'rus', ar:'ara', hi:'hin', ko:'kor', nl:'dut', pl:'pol', sv:'swe', tr:'tur', he:'heb', uk:'ukr',
-  az:'aze', bg:'bul', el:'gre', sk:'slo', sl:'slv', sw:'swa'}
-const terminology=new Map(Object.entries({deu:'de',fra:'fr',zho:'zh',nld:'nl',ell:'el',slk:'sk'}))
 function language(value:unknown) {
   const code = plain(value).toLowerCase()
-  return /^[a-z]{2}$/.test(code) ? code : terminology.get(code) ?? Object.keys(languages).find(k=>languages[k]===code)
+  return /^[a-z]{2}$/.test(code) ? code : shortCodes.get(code)
 }
 function httpsUrl(value:unknown) {
   if(typeof value !== 'string' || value.length > 1800) return
@@ -49,7 +47,7 @@ function lookup(q:string, suggest:boolean) {
   if(/^https:\/\/directory\.doabooks\.org\//i.test(s)) s=s.replace(/\/$/,'')
   const handle=/^(?:doab[:# ]+|https?:\/\/directory\.doabooks\.org\/handle\/20\.500\.12854\/)(\d+(?:\.\d+)*)$/i.exec(s)
   if(handle) return {type:'doab',value:handle[1]}
-  const isbn=s.replace(/^isbn(?:[- ]?1[03])?[\s:]+/i,'').replace(/[\s‐‑‒–—−-]/g,'').toUpperCase()
+  const isbn=normalizeIsbn(s)
   if(isbnRE.test(isbn) || (/^\d{3,12}$/.test(isbn) && (suggest || /^97[89]/.test(isbn) || /^isbn/i.test(q)))) return {type:'isbn', value:isbn}
   if(/^OL\d+[WM]$/i.test(s)) return {type:'olid',value:s.toUpperCase()}
   if(/^W\d+$/i.test(s)) return {type:'openalex',value:s.toUpperCase()}
@@ -77,17 +75,15 @@ function contributorMatch(names:string[],term?:string){
 function matches(w:Work,i:Query) {
   const has = (s:string,term?:string) => !term || norm(s).includes(norm(term))
   return (!i.kind || w.kind===i.kind) && (!i.source || w.source===i.source) &&
-    (!i.language || w.language===i.language) && (!i.open || w.open) && (!i.pdf || !!w.pdf) &&
+    (!i.language || w.language===i.language || !!w.otherLanguages?.includes(i.language)) &&
+    (!i.open || w.open) && (!i.pdf || !!w.pdf) &&
     (!i.yearFrom || (w.year??0)>=i.yearFrom) && (!i.yearTo || (w.year??Infinity)<=i.yearTo) &&
     contributorMatch(w.authors,i.author) && has(w.publisher||'',i.publisher) && has([w.title,...w.subjects].join(' '),i.subject)
 }
 function localMatch(w:Work,q:Query) {
   const term = norm(q.key.value)
   if(!term) return !q.q
-  if(q.key.type==='isbn') return [w.isbn,...w.identifiers||[]].some(value=>{
-    const candidate=value?.replace(/[\s‐‑‒–—−-]/g,'').toUpperCase()
-    return candidate && isbnRE.test(candidate) && candidate.startsWith(q.key.value)
-  })
+  if(q.key.type==='isbn') return !!findIsbn([w.isbn||'',...w.identifiers||[]].map(normalizeIsbn),q.key.value,q.suggest)
   if(q.key.type==='doi') return q.suggest ? w.doi?.toLowerCase().startsWith(q.key.value) : w.doi?.toLowerCase()===q.key.value
   const ids = [w.doi,w.isbn,...w.identifiers||[]].filter(Boolean).join(' ')
   if(q.key.type!=='text'){

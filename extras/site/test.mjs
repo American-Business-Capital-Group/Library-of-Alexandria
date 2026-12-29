@@ -84,6 +84,22 @@ try {
   await post('matchBooks',[{...lookup,openalex:'W3|W4'}],400)
   const hit=await post('search',{q:'document',source:'Hosted books'})
   assert.equal(hit.items[0].copy.sha256,sha256)
+  // Test real language bindings (including the largest set) on synthetic
+  // catalog data in the isolated database. Keep dotted handles separate.
+  await DB.prepare("INSERT INTO doab_books(handle,title,isbn) VALUES ('98693.3','Test A','9788024654751'),('188231','Test B','9781805832744'),('71541.2','Test C','9791280325013')").run()
+  const directory={source:'Directory of Open Access Books',q:'',language:'en'}
+  const english=await post('search',directory)
+  assert.deepEqual(english.warnings,[])
+  assert.equal(english.sourceTotal,2)
+  const alias=await post('search',{...directory,q:'ISBN-10: 802465475X'})
+  assert.deepEqual(alias.items.map(w=>w.id),['doab:98693.3'])
+  assert.equal(alias.items[0].isbn,'9788024654751')
+  assert.equal((await post('search',{...directory,q:'9788024654'})).sourceTotal,0)
+  const french=await post('search',{...directory,language:'fr'})
+  assert.deepEqual(french.items.map(w=>w.id),['doab:188231'])
+  assert.deepEqual(french.items[0].otherLanguages,['fr'])
+  assert.equal((await post('search',{...directory,language:'it',q:'DOAB:71541.2'})).items[0]?.id,'doab:71541.2')
+  console.log('Passed Worker ISBN equivalence, exact matching and multilingual directory filters.')
   assert.equal((await readBook('0'.repeat(64))).status,404)
   assert.equal((await readBook(held.copy.sha256)).status,404)
   assert.equal((await post('coverage')).copies,1)

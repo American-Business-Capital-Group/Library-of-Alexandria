@@ -1,4 +1,4 @@
-import {isbnRE, localMatch, lookup, matches, type Query} from './query.js'
+import {localMatch, lookup, matches, type Query} from './query.js'
 import type {Entry, SearchInput, Work} from './types.js'
 
 type ShelfInput = SearchInput & {status?: Entry['status']}
@@ -23,15 +23,6 @@ export function searchShelf(entries: readonly Entry[], input: ShelfInput): Work[
       // identifier matching or the Work returned to the UI and citation exporter.
       const subjects = [...work.subjects, work.id, String(work.year ?? ''), notes]
       return localMatch({...work, subjects}, query)
-    }
-    if (key.type === 'isbn' && !input.suggest) {
-      // localMatch allows ISBN prefixes. A submitted ISBN-10 may even be the
-      // first ten digits of an unrelated ISBN-13, so require the whole value.
-      return isbnRE.test(key.value) && [work.isbn, ...(work.identifiers ?? [])].some(id => {
-        if (!id) return false
-        const candidate = lookup(id, false)
-        return candidate.type === 'isbn' && candidate.value === key.value
-      })
     }
     return localMatch(work, query)
   })

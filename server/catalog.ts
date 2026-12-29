@@ -21,6 +21,7 @@ const AR = 'arXiv'
 const otl = 'https://open.umn.edu/opentextbooks/textbooks'
 import {row,list,rows,plain,strings,norm,words,digitYear,languages,language,httpsUrl,lookup,matches,localMatch,doiOf,rank,isbnRE,arxivRE,empty, type Query, type Page, type Row} from '../src/query.js'
 import {matchesLive,openAlexClient} from '../src/openalex.js'
+import {findIsbn,isbnTerms,normalizeIsbn} from '../src/isbn.js'
 
 function book(key:string, isbn:string, title:string, author:string, year:number, publisher:string, subjects:string[],open=false):Work {
   return { id:'ol:'+key, title, authors:[author], year, publisher, subjects, isbn, identifiers:[key],
@@ -84,7 +85,11 @@ const imaginative = /\b(?:fiction|novels?|short stories|fantasy|romance fiction|
 async function openLibrary(i:Query):Promise<Page> {
   const {type,value}=i.key
   const clauses:string[]=[]
-  if(type==='isbn') clauses.push('isbn:'+value+(isbnRE.test(value)?'':'*'))
+  if(type==='isbn') {
+    const parts=isbnTerms(value,i.suggest).map((code,n)=>'isbn:'+code+(i.suggest && n===0?'*':''))
+    if(!parts.length)return empty
+    clauses.push(parts.length===1?parts[0]:'('+parts.join(' OR ')+')')
+  }
   else if(type==='olid') clauses.push(value.endsWith('W')?'key:/works/'+value:'edition_key:'+value)
   else if(type==='lccn' || type==='oclc') clauses.push(type+':'+value)
   else if(type==='text' && words(i.q)) clauses.push(i.suggest ? 'title:('+words(i.q)+'*)' : '('+words(i.q)+')')
@@ -93,7 +98,7 @@ async function openLibrary(i:Query):Promise<Page> {
   if(i.publisher) clauses.push('publisher:('+words(i.publisher)+')')
   if(i.subject) clauses.push('subject:('+words(i.subject)+')')
   if(!clauses.length) clauses.push('subject:nonfiction')
-  if(i.language && languages[i.language]) clauses.push('language:'+languages[i.language])
+  if(i.language && Object.hasOwn(languages,i.language)) clauses.push('language:'+languages[i.language])
   if(i.open) clauses.push('ebook_access:public')
   if(i.yearFrom || i.yearTo) clauses.push('first_publish_year:['+(i.yearFrom||'*')+' TO '+(i.yearTo||'*')+']')
   if(type==='text') clauses.push('-subject:fiction')
@@ -113,8 +118,9 @@ async function openLibrary(i:Query):Promise<Page> {
     if(tags.some(s=>imaginative.test(s.replace(/non[- ]fiction/ig,''))) || /:\s*a novel\b/i.test(title)) continue
     const textbook = tags.some(s=>educational.test(s))
     if(!textbook && !tags.some(s=>factual.test(s))) continue
-    const isbns=strings(r.isbn).filter(s=>isbnRE.test(s))
-    const isbn=(type==='isbn' && isbns.find(x=>x.startsWith(value))) || isbns.find(x=>x.startsWith('978')) || isbns[0]
+    const isbns=strings(r.isbn).map(normalizeIsbn).filter(s=>isbnRE.test(s))
+    const isbn=type==='isbn'?findIsbn(isbns,value,i.suggest):isbns.find(x=>x.startsWith('978')) || isbns[0]
+    if(type==='isbn' && !isbn) continue
     const publishers=strings(r.publisher)
     const langs=strings(r.language).map(language).filter(Boolean)
     const identifiers=[key,...(type==='olid' && value!==key?[value]:[]), ...strings(r.oclc).slice(0,2).map(x=>'OCLC:'+x),...strings(r.lccn).slice(0,2).map(x=>'LCCN:'+x),...isbns.filter(x=>x!==isbn)]
@@ -209,7 +215,7 @@ function sources(i:Query) {
     if(i.kind!=='textbook' && type==='doab') add(DOAB)
     if(i.kind!=='nonfiction' && type==='openstax') add(STAX)
     if(i.kind!=='textbook' && ['text','isbn','doi','openalex'].includes(type)){
-      if(broad || i.kind==='nonfiction') add(DOAB)
+      if(broad || i.kind==='nonfiction' || type==='isbn') add(DOAB)
       if(broad || i.kind==='nonfiction' || type!=='text') add(BOOKS)
     }
     if(i.kind!=='nonfiction' && ['text','isbn','otl'].includes(type)){
@@ -230,6 +236,9 @@ function sources(i:Query) {
 export async function search(input:SearchInput, browser=false):Promise<Results>{
   const q=input.q.trim()
   const i:Query={...input,q,page:input.suggest?1:input.page||1,key:lookup(q,!!input.suggest)}
+  if(i.key.type==='isbn' && !i.suggest && !isbnRE.test(i.key.value)){
+    return {items:[],warnings:['Enter a complete ISBN-10 or ISBN-13, or choose a suggestion.'],more:false}
+  }
   try {
     const index=await bookIndex(i)
     if(index) return index

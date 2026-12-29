@@ -26,6 +26,10 @@ test('DOI matches require corresponding titles and compatible edition identifier
   assert.equal(matchBook({...keys,title:'Economics and Education'},rows),undefined)
   assert.equal(matchBook({...keys,language:'de'},map({...record,language:'es'})),undefined)
   assert.equal(matchBook({...keys,isbn:'9783320010217'},rows),undefined)
+  const legacy=map({...record,isbn:'1-936126-46-X'})
+  assert.equal(matchBook({...keys,isbn:'9781936126460'},legacy),copy)
+  assert.equal(matchBook({...keys,isbn:'9781936126461'},legacy),undefined)
+  assert.equal(matchBook({...keys,isbn:'9781936126460',title:'Different'},legacy),undefined)
   assert.equal(matchBook({...keys,doi:keys.doi+'.2'},rows),undefined)
   assert.equal(matchBook(keys,map({...record,identifiers:['W222']})),undefined)
   const other={...record,id:'doab:133.3',copy:{...copy,sha256:'b'.repeat(64)}}

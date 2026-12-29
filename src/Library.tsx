@@ -12,6 +12,7 @@ import { catalogSearch } from './discovery'
 import type { Entry, Kind, Results, SearchInput, Work } from './types'
 import {ReaderEntry} from './Reader'
 import {searchShelf} from './shelf'
+import {languageNames as languages} from './languages'
 import {Collections,type Coverage} from './Collections'
 import './library.css'
 
@@ -46,20 +47,13 @@ const sources: Record<string, Kind[]> = {
   Crossref: ['paper'],
   arXiv: ['paper'],
 }
-const languages = {
-  en: 'English', es: 'Spanish', fr: 'French', de: 'German', it: 'Italian',
-  pt: 'Portuguese', zh: 'Chinese', ja: 'Japanese', ko: 'Korean', ar: 'Arabic',
-  nl: 'Dutch', ru: 'Russian', hi: 'Hindi', pl: 'Polish', tr: 'Turkish',
-  he: 'Hebrew', sv: 'Swedish', uk: 'Ukrainian',
-  az: 'Azerbaijani', bg: 'Bulgarian', el: 'Greek', sk: 'Slovak', sl: 'Slovenian', sw: 'Swahili',
-}
 const statuses: Entry['status'][] = ['Want to read', 'Reading', 'Finished']
 const labels: Record<keyof Filters, string> = {
   author: 'Author', subject: 'Subject', publisher: 'Publisher', language: 'Language',
   yearFrom: 'From', yearTo: 'To', source: 'Source', status: 'Status',
   open: 'Open access', pdf: 'PDF available',
 }
-const languageName = (code: string) => languages[code as keyof typeof languages] || code
+const languageName = (code: string) => Object.hasOwn(languages,code) ? languages[code] : code
 const byline = (work: Work) => [work.authors.length > 3 ? work.authors[0] + ' et al.' : work.authors.join(', '), work.year].filter(Boolean).join(' · ')
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'Request failed. Try again.'
 const external = (url?: string) => url && /^https?:\/\//i.test(url) ? url : undefined
@@ -182,7 +176,9 @@ function Details({ member, work, entry, save, remove, ask, close }: Pick<Props, 
   const dirty = notes !== (entry?.notes ?? '') || status !== (entry?.status ?? 'Want to read')
   const identifiers = Array.from(new Set(work.identifiers)).filter(n => n !== work.doi && n !== work.isbn)
   const properties = [
-    ['Publisher', work.publisher], ['Year', work.year], ['Language', work.language && languageName(work.language)],
+    ['Publisher', work.publisher], ['Year', work.year],
+    [work.otherLanguages?.length ? 'Languages' : 'Language',
+      work.language && [work.language,...work.otherLanguages || []].map(languageName).join(' · ')],
     ['ISBN', work.isbn], ['DOI', work.doi], ['Other IDs', identifiers.join(' · ')], ['Source', work.source],
     ['Subjects', work.subjects.slice(0, 12).join(' · ')],
   ].filter(([,v]) => v)
@@ -402,7 +398,7 @@ function Catalog({ member, shelf, entries, save, remove, ask }: Props) {
   const dropdown = focus && suggestions.length > 0
   const sectionName = shelf ? 'Saved works' : query ? 'Search results' : 'Browse the catalog'
   const perPage = results.archive || filters.source === 'Hosted books' || filters.source === 'OpenStax' ? 16 :
-    filters.source === 'Open Textbook Library' || (filters.source === 'Directory of Open Access Books' && !filters.language) ? 20 : 0
+    filters.source === 'Open Textbook Library' || filters.source === 'Directory of Open Access Books' ? 20 : 0
   const pages = !shelf && perPage && results.sourceTotal ? Math.ceil(results.sourceTotal / perPage) : 0
   const counts = !busy && !error && <span>{shown.length.toLocaleString()} {shown.length === 1 ? 'work' : 'works'}{!shelf && (results.more || page > 1) && ' on page ' + page.toLocaleString()}{!shelf && results.sourceTotal!==undefined && (results.more || page>1) && ' · '+results.sourceTotal.toLocaleString()+' source records'}</span>
   const pager= !shelf && !busy && !error && (results.more || page>1) && <div className="la-pages">

@@ -35,6 +35,7 @@ To provision one local administrator, **before opening registration** pipe one J
 ## Find and read
 
 - Type part of a title, author, ISBN, DOI, PubMed ID, Open Library ID, OpenAlex ID or arXiv ID. Try `arXiv:1706.03762`, `9780374275631` or `10.1038/171737a0`.
+- Enter either `1-936126-46-X` or `9781936126460` to find the same textbook. Suggestions accept prefixes. A submitted ISBN matches a complete catalog number or its check-digit-verified equivalent. ISBNs beginning with 979 have no ten-digit equivalent. Results retain the source’s number.
 - Choose a category and refine by provider, language, year range, author, subject, publisher, access or PDF availability. Results reflect source metadata, which can be incomplete or misclassified. Browse across catalogs or choose a source. Use the page box to jump directly to any part of an indexed collection. The displayed source count can include overlapping editions and records later removed by filters.
 - Open a provider page or an available PDF. Save a work and add notes or export citations from your shelf.
 - Search terms, filters and partial suggestions go to relevant catalog providers. The hosted site indexes books from the [Directory of Open Access Books](https://doabooks.org/en/librarians/doab-metadata), [Open Textbook Library](https://open.umn.edu/opentextbooks/discovery) and [OpenStax](https://openstax.org/subjects). External catalogs include [PubMed Central](https://pmc.ncbi.nlm.nih.gov/), [Open Library](https://openlibrary.org/), [OpenAlex](https://openalex.org/), [Crossref](https://www.crossref.org/) and [arXiv](https://arxiv.org/) records via scholarly indexes. Providers may rate-limit queries. The app reports incomplete results.
@@ -54,7 +55,9 @@ An OpenAlex book can link to a reviewed library copy by its verified work ID. Fo
 
 ## Catalog coverage
 
-Three of the December 2026 catalogs contain 106,512 individual DOAB monographs, 1,932 Open Textbook Library entries and 84 OpenStax editions. These 108,528 records include overlaps. DOAB lists 3,172 chapter-only records separately from its 103,340 monographs with full-text links. The first author or editor and title are searchable in the KBART export. For a language constraint or an OpenAlex ID the DOAB adapter uses the smaller OpenAlex repository index.
+Three of the December 2026 catalogs contain 106,512 individual DOAB monographs, 1,932 Open Textbook Library entries and 84 OpenStax editions. These 108,528 records include overlaps. DOAB lists 3,172 chapter-only records separately from its 103,340 monographs with full-text links. The first author or editor and title are searchable in the KBART export.
+
+The installed directory can filter 105,783 records across 65 languages using DOAB’s CSV metadata. A multilingual book matches each listed language and appears once per query. The other 729 records remain searchable without a language filter. They have missing, unmappable or unresolved language data. Searches for an OpenAlex ID still use the linked repository index.
 
 The OpenAlex feed searches the expanded book corpus and a separate paper corpus. A catalog record can lead to a paid source. Use the Open access filter for records marked open. arXiv is matched by repository location, including preprints that were later published with journal DOIs. PubMed Central uses NCBI E-utilities and, on failure, [Europe PMC](https://europepmc.org/) restricted to confirmed PMC records. When no server key is configured or a keyed request fails within the public paging window, signed-in browsers can request public OpenAlex metadata directly. The provider can see your IP address and query. No account credentials, cookies, reading history or notes go with those requests. Unfiltered PMC browsing features its open-access subset with PDFs. Enter a query to include other readable PMC articles. The first four mixed pages include a snapshot of remote metadata so they load promptly.
 
@@ -99,6 +102,8 @@ npm run build
 
 The local indexer refuses to overwrite an existing database. Use a new filename and set `LIBRARY_BOOKS_DB` to its path when replacing an older edition. The chapter-only list in `server/doab-chapters.ts` belongs to the shipped KBART release. Regenerate it before changing editions. Metadata rights do not determine rights to individual publications.
 
+To check the directory language index, download the matching [DOAB metadata CSV](https://doabooks.org/en/librarians/doab-metadata) and run `python3 -B scripts/doab-languages.py DOAB.csv .private/doab.jsonl`. It verifies exact handles, titles and available DOIs. Review differences before using `--write` to update the server index and rebuilding. Run `python3 -B scripts/test-doab-languages.py` to check the importer offline.
+
 ## Verify the hosted collection
 
 Run `node scripts/audit-editions.mjs https://your-library.example` with a member's credentials supplied as one JSON object on standard input. Use a trusted secret manager to pipe the `email` and `password` fields. Keep credentials out of the command line, shell history and repository.
@@ -119,4 +124,4 @@ For hosted builds see [the Worker instructions](extras/site/README.md). The opti
 
 The source code is available under the [MIT License](LICENSE). American Business Capital Group, Inc. retains its name, badge and brand rights. Replace branding when distributing an independent service. Fonts, model weights, linked publications and datasets retain their own licenses. The app includes no full-text archive, production records, administrator credentials or model weights.
 
-The Library of Alexandria v1.07 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved
+The Library of Alexandria v1.08 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved

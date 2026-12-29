@@ -1,4 +1,5 @@
 import type { Work } from './types.js'
+import {findIsbn,normalizeIsbn} from './isbn.js'
 import {row,rows,plain,strings,norm,words,digitYear,language,httpsUrl,doiOf,isbnRE,arxivRE,empty,matches,
   type Row, type Query, type Page} from './query.js'
 
@@ -116,9 +117,10 @@ export function openAlexClient(request:Transport, useCursor:boolean) {
       const topic=row(r.primary_topic)
       const med=biomedicalIds(ids)
       if((type==='pmid' && med.pmid!==value) || (type==='pmcid' && med.pmcid!==value)) continue
-      const isbns=books?strings(Array.isArray(ids.isbn)?ids.isbn:[ids.isbn]).map(x=>x.replace(/[\s‐‑‒–—−-]/g,'').toUpperCase()).filter(x=>isbnRE.test(x)):[]
-      if(type==='isbn' && !isbns.includes(value)) continue
-      const isbn=type==='isbn'?value:isbns[0]
+      const isbns=books?strings(Array.isArray(ids.isbn)?ids.isbn:[ids.isbn]).map(normalizeIsbn).filter(x=>isbnRE.test(x)):[]
+      // OpenAlex accepts either form and can return only the other one.
+      const isbn=type==='isbn'?findIsbn(isbns,value):isbns[0]
+      if(type==='isbn' && !isbn) continue
       const identifiers=[key,...isbns.filter(x=>x!==isbn),...(preprint?['arXiv:'+arxivId]:[]),...med.identifiers]
       const authors=rows(r.authorships).map(a=>plain(row(a.author).display_name||a.raw_author_name)).filter(Boolean)
       const host=plain(journal.host_organization_name)

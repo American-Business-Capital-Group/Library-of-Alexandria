@@ -1,6 +1,7 @@
 import type { Work } from '../src/types.js'
 import { localMatch, matches, rank, type Page, type Query } from './catalog.js'
 import { editions } from './openstax-data.js'
+import { findIsbn } from '../src/isbn.js'
 
 // The small CMS snapshot supports complete, globally sorted filters even if
 // OpenStax is temporarily unavailable. Reader and PDF URLs point to the publisher.
@@ -21,7 +22,7 @@ export async function openStax(i: Query): Promise<Page> {
       // A printed copy and its digital edition can have different ISBNs.
       // Display the requested one and keep the other editions searchable.
       const codes = [book.isbn, ...(book.identifiers || [])].filter((id): id is string => !!id)
-      const isbn = codes.find(code => code.startsWith(i.key.value))
+      const isbn = findIsbn(codes, i.key.value, i.suggest)
       if (isbn) found.push({ ...book, isbn, identifiers: codes.filter(code => code !== isbn) })
     } else if (localMatch({ ...book, isbn: undefined, identifiers: [] }, i)) {
       // A volume number in a title must not match a digit in a record number.
