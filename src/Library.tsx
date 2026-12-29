@@ -11,7 +11,7 @@ import {api} from './api'
 import { catalogSearch } from './discovery'
 import type { Entry, Kind, Results, SearchInput, Work } from './types'
 import {ReaderEntry} from './Reader'
-import {contributorMatch,lookup,localMatch} from './query'
+import {searchShelf} from './shelf'
 import {Collections,type Coverage} from './Collections'
 import './library.css'
 
@@ -51,6 +51,7 @@ const languages = {
   pt: 'Portuguese', zh: 'Chinese', ja: 'Japanese', ko: 'Korean', ar: 'Arabic',
   nl: 'Dutch', ru: 'Russian', hi: 'Hindi', pl: 'Polish', tr: 'Turkish',
   he: 'Hebrew', sv: 'Swedish', uk: 'Ukrainian',
+  az: 'Azerbaijani', bg: 'Bulgarian', el: 'Greek', sk: 'Slovak', sl: 'Slovenian', sw: 'Swahili',
 }
 const statuses: Entry['status'][] = ['Want to read', 'Reading', 'Finished']
 const labels: Record<keyof Filters, string> = {
@@ -63,32 +64,6 @@ const byline = (work: Work) => [work.authors.length > 3 ? work.authors[0] + ' et
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'Request failed. Try again.'
 const external = (url?: string) => url && /^https?:\/\//i.test(url) ? url : undefined
 const initialEntry = (work: Work): Entry => ({ work, notes: '', status: 'Want to read', savedAt: new Date().toISOString() })
-
-function searchShelf(entries: Entry[], { q, kind, source, author, subject, yearFrom, yearTo, publisher, language, open, pdf, sort, status }: SearchInput & Filters) {
-  const normalize = (s = '') => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
-  const terms = normalize(q).trim().split(/\s+/)
-  const compact = (s: string) => normalize(s).replace(/[^a-z0-9]/g, '')
-  const number = compact(q.replace(/^(isbn(-1[03])?|doi|arxiv)[\s:]+/i, ''))
-  const key=lookup(q,false)
-  const found = entries.filter(({ work: w, notes, status: progress }) => {
-    if ((status && status !== progress) || (kind && w.kind !== kind) ||
-        (source === 'Hosted books' ? !w.copy : source && source !== w.source) || (language && language !== w.language) ||
-        (open && !w.open) || (pdf && !w.pdf && !w.copy) ||
-        (yearFrom && (!w.year || w.year < yearFrom)) || (yearTo && (!w.year || w.year > yearTo)) ||
-        !contributorMatch(w.authors,author) ||
-        !normalize(w.publisher).includes(normalize(publisher)) ||
-        !normalize([w.title, ...w.subjects].join(' ')).includes(normalize(subject))) return false
-    const identifiers = [w.id, w.isbn, w.doi, ...(w.identifiers ?? [])]
-    const haystack = normalize([w.title, w.publisher, w.year, ...w.authors, ...w.subjects, notes, ...identifiers].join(' '))
-    return (key.type!=='text' && localMatch(w,{q,key,page:1})) || terms.every(t => haystack.includes(t)) || (number && identifiers.some(id => id && compact(id).includes(number)))
-  })
-  return found.sort((a, b) => {
-    if (sort === 'title') return a.work.title.localeCompare(b.work.title)
-    if (sort === 'newest') return (b.work.year ?? 0) - (a.work.year ?? 0)
-    if (sort === 'oldest') return (a.work.year ?? Infinity) - (b.work.year ?? Infinity)
-    return b.savedAt.localeCompare(a.savedAt)
-  }).map(entry => entry.work)
-}
 
 function citation(w: Work) {
   return [w.authors.join(', '), w.year && '(' + w.year + ')', w.title, w.publisher, w.doi ? 'https://doi.org/' + w.doi : w.url]
@@ -168,7 +143,7 @@ function FiltersPanel({ value, kind, shelf, apply, close, formRef }: {
       <label>Language
         <select name="language" defaultValue={value.language}>
           <option value="">Any language</option>
-          {Object.entries(languages).map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+          {Object.entries(languages).sort((a,b)=>a[1].localeCompare(b[1])).map(([code, name]) => <option key={code} value={code}>{name}</option>)}
         </select>
       </label>
       <div className="la-years">{(['yearFrom', 'yearTo'] as const).map(key =>

@@ -48,6 +48,10 @@ Select **Hosted PDFs**, choose a title, and select **Read library PDF**. The rea
 
 Last page and bookmarks stay in this browser, separated by account and edition. Clear progress in the reader before leaving a shared device. The server stores shelf status and notes separately. Pasted DOI, PMC, PubMed, arXiv and OpenAlex links are parsed as identifiers. The search service never visits a pasted URL directly.
 
+Book identifiers work on the Bookshelf, too. As you type, suggestions show matching prefixes. Submit the full identifier for a specific edition. Free-text shelf searches include private notes and run entirely in your browser.
+
+An OpenAlex book can link to a reviewed library copy by its verified work ID. For an edition without that ID, the library requires a unique DOI, the same normalized title and compatible ISBN metadata. When the browser retrieves book metadata directly, it checks a page of identifiers and titles with the library for matching copies. Unconfirmed matches keep the original source links.
+
 ## Catalog coverage
 
 Three of the December 2026 catalogs contain 106,512 individual DOAB monographs, 1,932 Open Textbook Library entries and 84 OpenStax editions. These 108,528 records include overlaps. DOAB lists 3,172 chapter-only records separately from its 103,340 monographs with full-text links. The first author or editor and title are searchable in the KBART export. For a language constraint or an OpenAlex ID the DOAB adapter uses the smaller OpenAlex repository index.
@@ -75,6 +79,8 @@ Run the local server with `OPENALEX_DIRECTORY` set to the absolute path of that 
 ### Hosted PDFs
 
 The Sites worker serves individually reviewed, unchanged PDF files only to signed-in readers. **Hosted books** lists these editions. A library PDF link, file size, credit, page count, original source and license accompany each one. Ordinary catalog records and the OpenAlex open-access flag never trigger automatic redistribution. See [hosting](extras/site/README.md) for the manifest and storage format.
+
+For new editions, include a verified two-letter language code in the publication manifest. The [language importer](scripts/edition-languages.py) fills gaps in older DOAB records using exact handles and matching DOIs. It leaves unresolved or multilingual editions unclassified. Run it with the DOAB CSV and a directory of verified publication receipts to check the generated lookup. Keep receipts and the original data outside the public source tree.
 
 ### Refresh metadata
 
@@ -113,4 +119,4 @@ For hosted builds see [the Worker instructions](extras/site/README.md). The opti
 
 The source code is available under the [MIT License](LICENSE). American Business Capital Group, Inc. retains its name, badge and brand rights. Replace branding when distributing an independent service. Fonts, model weights, linked publications and datasets retain their own licenses. The app includes no full-text archive, production records, administrator credentials or model weights.
 
-The Library of Alexandria v1.06 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved
+The Library of Alexandria v1.07 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved

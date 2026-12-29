@@ -6,7 +6,32 @@ import { lookup, rank, row, type Query } from './query.js'
 export async function catalogSearch(input:SearchInput, signal:AbortSignal) {
   const result=await api<Results>('search',{...input,direct:true},signal)
   if(!result.direct?.length && !result.archive) return result
-  return resolveSources(input,result,signal)
+  const resolved=await resolveSources(input,result,signal)
+  if(result.archive || result.direct?.some(group=>group.feed==='books')){
+    // Only the browser has the refreshed metadata at this point. Ask the
+    // library for matching editions without submitting notes or provider URLs.
+    const requests=resolved.items.flatMap((w,index)=>{
+      if(w.source!=='OpenAlex' || w.kind!=='nonfiction' || w.copy)return []
+      const openalex=w.identifiers?.find(key=>/^W\d{1,16}$/.test(key))
+      if(!openalex || (result.archive && !w.doi))return []
+      return [{index,key:{openalex,title:w.title,doi:w.doi,isbn:w.isbn,language:w.language}}]
+    })
+    if(requests.length){
+      signal.throwIfAborted()
+      try{
+        const timeout=AbortSignal.timeout(input.suggest?1000:2500)
+        const copies=await api<Array<Work['copy']|null>>('matchBooks',requests.map(r=>r.key),AbortSignal.any([signal,timeout]))
+        if(copies.length===requests.length)requests.forEach(({index},i)=>{
+          const copy=copies[i]
+          if(copy)resolved.items[index]={...resolved.items[index],copy}
+        })
+      }catch{
+        signal.throwIfAborted()
+        resolved.warnings.push('Library PDF availability could not be checked. You can still use the source links.')
+      }
+    }
+  }
+  return resolved
 }
 
 export async function resolveSources(input:SearchInput, result:Results, signal:AbortSignal):Promise<Results> {

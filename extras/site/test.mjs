@@ -53,10 +53,12 @@ try {
   assert.equal((await mf.dispatchFetch(origin + '/server/desk.ts')).status, 404)
   assert.equal((await post('session')).user, null)
   await post('search', {}, 401)
+  const lookup={title:'The test document',openalex:'W44122',doi:'10.1000/Example'}
+  await post('matchBooks',[lookup],401)
   const bucket=await mf.getR2Bucket('BOOKS')
   const body=Buffer.from('%PDF-1.7 test-only payload')
   const sha256=createHash('sha256').update(body).digest('hex')
-  const title={id:'doab:111',title:'The test document',source:'Directory of Open Access Books',authors:['A Test'],
+  const title={id:'doab:111',title:'The test document',doi:'10.1000/example',source:'Directory of Open Access Books',authors:['A Test'],
     subjects:[],open:true,kind:'nonfiction',url:'https://example.org/title',identifiers:['DOAB:111'],
     copy:{sha256,pages:2,bytes:body.length,credit:'A Test',license:'CC BY 4.0',licenseUrl:'https://creativecommons.org/licenses/by/4.0/'}}
   const held={...title,id:'doab:33076',copy:{...title.copy,sha256:'c509151e62d5a7a3f4fd0a291943eb504b80ff3662cdde88bd99c365b554f73e'}}
@@ -76,6 +78,10 @@ try {
   const userPassword = random()
   assert.equal((await post('register',{ ...profile, password:userPassword })).user.admin, false)
   assert.equal((await post('session')).user.email, profile.email)
+  assert.deepEqual(await post('matchBooks',[lookup,{...lookup,title:'An unrelated translation'}]),[title.copy,null])
+  await post('matchBooks',[{...lookup,copy:title.copy}],400)
+  await post('matchBooks',Array(17).fill(lookup),400)
+  await post('matchBooks',[{...lookup,openalex:'W3|W4'}],400)
   const hit=await post('search',{q:'document',source:'Hosted books'})
   assert.equal(hit.items[0].copy.sha256,sha256)
   assert.equal((await readBook('0'.repeat(64))).status,404)
@@ -117,6 +123,9 @@ try {
   assert.deepEqual(await receipt.json(),{id:'doab:112.2',sha256:digest,bytes:incoming.length,verified:true,added:true,count:3})
   assert.equal((await (await admit()).json()).added,false)
   assert.equal((await admit({...addition,id:'doab:113'})).status,409)
+  // The index must refresh immediately. Two different PDFs sharing a DOI
+  // are no longer safe to resolve by DOI.
+  assert.deepEqual(await post('matchBooks',[lookup]),[null])
   const edition=await post('search',{q:'DOAB:112.2',source:'Hosted books'})
   assert.equal(edition.items[0]?.id,'doab:112.2')
   assert.equal((await post('search',{q:'DOAB:112',source:'Hosted books'})).items.length,0)

@@ -12,10 +12,12 @@ const strings = (v:unknown) => list(v).map(x=>plain(x)).filter(Boolean)
 const norm = (s:string) => s.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()
 const words = (s?:string) => (s||'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()
 const digitYear = (value:unknown) => /^\d{1,4}$/.test(String(value)) && Number(value)>0 ? Number(value) : undefined
-const languages:Record<string,string> = {en:'eng', es:'spa', de:'ger', fr:'fre', it:'ita', pt:'por', ja:'jpn', zh:'chi', ru:'rus', ar:'ara', hi:'hin', ko:'kor', nl:'dut', pl:'pol', sv:'swe', tr:'tur', he:'heb', uk:'ukr'}
+const languages:Record<string,string> = {en:'eng', es:'spa', de:'ger', fr:'fre', it:'ita', pt:'por', ja:'jpn', zh:'chi', ru:'rus', ar:'ara', hi:'hin', ko:'kor', nl:'dut', pl:'pol', sv:'swe', tr:'tur', he:'heb', uk:'ukr',
+  az:'aze', bg:'bul', el:'gre', sk:'slo', sl:'slv', sw:'swa'}
+const terminology=new Map(Object.entries({deu:'de',fra:'fr',zho:'zh',nld:'nl',ell:'el',slk:'sk'}))
 function language(value:unknown) {
   const code = plain(value).toLowerCase()
-  return /^[a-z]{2}$/.test(code) ? code : Object.keys(languages).find(k=>languages[k]===code)
+  return /^[a-z]{2}$/.test(code) ? code : terminology.get(code) ?? Object.keys(languages).find(k=>languages[k]===code)
 }
 function httpsUrl(value:unknown) {
   if(typeof value !== 'string' || value.length > 1800) return

@@ -3,11 +3,17 @@ import {randomUUID} from 'node:crypto'
 import {authenticate,session,limit,denied,Problem,text,email,phone} from './auth.js'
 import {read,write,quoteKeys,Conflict} from './store.js'
 import {coverage} from './coverage.js'
-import {catalogForReader,withEditions} from './editions.js'
+import {catalogForReader,editions,matchBook,withEditions} from './editions.js'
 import {search} from './catalog.js'
 import {models,collections,type Quote,type Entry} from '../src/types.js'
 
 const kind=z.enum(['nonfiction','textbook','paper'])
+// Browser-enriched OpenAlex records need one local lookup per results page.
+// Accept only bibliographic metadata, never a file reference or URL.
+const matchKeys=z.array(z.object({
+  openalex:z.string().regex(/^W\d{1,16}$/),title:text(1000),language:z.string().regex(/^[a-z]{2}$/).optional(),
+  doi:z.string().max(350).optional(),isbn:z.string().regex(/^(?:97[89]\d{10}|\d{9}[\dX])$/).optional()
+}).strict()).min(1).max(16)
 const opt=z.string().trim().max(80).optional()
 const year=z.number().int().min(1).max(9999).optional()
 const cursor=z.string().min(1).max(2048).optional()
@@ -44,6 +50,11 @@ export async function desk(req:Request,ip:string){
   const {id,user}=auth
   await limit('reader:'+id,120,60000)
   if(action==='coverage')return json(await coverage())
+  if(action==='matchBooks'){
+   const keys=matchKeys.parse(data)
+   const records=await editions()
+   return json(keys.map(key=>matchBook(key,records)??null))
+  }
   if(action==='search')return json(await catalogForReader(query.parse(data), z.object({direct:z.boolean().optional()}).parse(data).direct,search))
   if(action==='change'){
     await limit('change:'+id,5,600000,true)
