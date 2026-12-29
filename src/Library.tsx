@@ -12,6 +12,7 @@ import { catalogSearch } from './discovery'
 import type { Entry, Kind, Results, SearchInput, Work } from './types'
 import {ReaderEntry} from './Reader'
 import {searchShelf} from './shelf'
+import {lookup, suggestedIdentifier} from './query'
 import {languageNames as languages} from './languages'
 import {Collections,type Coverage} from './Collections'
 import './library.css'
@@ -360,9 +361,10 @@ function Catalog({ member, shelf, entries, save, remove, ask }: Props) {
     setMessage('')
     if (query === next && page === 1 && (error || results.warnings.length || results.archive)) setRetry(r => r + 1)
   }
+  const previewKey = lookup(input, true)
   function selectSuggestion(work: Work) {
     inputRef.current?.blur()
-    search(work.title.slice(0, 160))
+    search(suggestedIdentifier(work,previewKey) || work.title.slice(0, 160))
     setDetail(work)
   }
   function updateFilters(next: Filters) {
@@ -486,7 +488,7 @@ function Catalog({ member, shelf, entries, save, remove, ask }: Props) {
           {suggestions.map((work, i) => <div key={work.id} role="option" aria-selected={active === i} id={listId + '-' + i}
             onMouseDown={event => event.preventDefault()} onClick={() => selectSuggestion(work)}>
             {work.kind === 'paper' ? <FileText /> : <BookOpen />}
-            <div><strong>{work.title}</strong><small>{[byline(work), work.isbn || work.doi || work.source].filter(Boolean).join(' · ')}</small></div>
+            <div><strong>{work.title}</strong><small>{[byline(work), suggestedIdentifier(work,previewKey) || work.isbn || work.doi || work.source].filter(Boolean).join(' · ')}</small></div>
           </div>)}
         </div>}
       </form>

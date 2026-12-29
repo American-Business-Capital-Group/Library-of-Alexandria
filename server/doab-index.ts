@@ -26,9 +26,19 @@ export async function indexedDoab(i:Query):Promise<Page> {
     // expand the prefix actually typed, never a generated equivalent.
     terms.push('('+numbers.map((code,n)=>'{isbn codes}:"'+code+'"'+(i.suggest && n===0?'*':'')).join(' OR ')+')')
   }
+  else if(i.key.type==='oclc'){
+    // Only match the tagged control number, never another identifier with
+    // the same digits. FTS narrows candidates before the exact token check.
+    if(!/^\d+$/.test(i.key.value)) return {items:[],more:false,total:0}
+    terms.push('codes:"oclc '+i.key.value+'"'+(i.suggest?'*':''))
+    where.push("instr(' ' || codes || ' ', ?) > 0")
+    parameters.push(' OCLC:'+i.key.value+(i.suggest?'':' '))
+  }
   else if(i.key.type==='doi'){
     term(i.key.value,'doi')
-    if(!i.suggest){ where.push('doi=?'); parameters.push(i.key.value) }
+    // FTS tokenizes punctuation. Keep DOI order and separators significant.
+    where.push(i.suggest?'instr(doi,?)=1':'doi=?')
+    parameters.push(i.key.value)
   }else if(i.key.type==='doab') {
     term(i.key.value,'handle')
     where.push(i.suggest?'handle LIKE ?':'handle=?'); parameters.push(i.key.value+(i.suggest?'%':''))

@@ -33,6 +33,8 @@ test('all public OTL IDs are browsable offline with reliable navigation', async 
 })
 
 test('OTL filters are applied across the full collection before paging and suggestions', async () => {
+  const institution=await page('accounting', {publisher:'Minnesota Publishing',subject:'accounting world'})
+  assert.ok(institution.items.some(book=>book.id==='otl:4'))
   const last = await page('read faster', { author: 'Krause', publisher: 'Oregon', subject: 'Humanities',
     language: 'en', yearFrom: 2023, yearTo: 2023 })
   assert.ok(last.items.some(w => w.id === 'otl:2170'))

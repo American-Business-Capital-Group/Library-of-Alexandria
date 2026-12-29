@@ -20,6 +20,7 @@ function asBook(r: Record<string,unknown>, i: Query): Work | undefined {
   if(!key || !title || !locations.length || r.type!=='book') return
   const handle = locations.map(l=>plain(l.id).match(/^pmh:oai:(?:directory\.)?doabooks\.org:20\.500\.12854\/(\d+(?:\.\d+)*)$/)?.[1]).find(Boolean)
   const doi = doiOf(r.doi)
+  if(i.key.type==='doi' && !(i.suggest ? doi?.startsWith(i.key.value) : doi===i.key.value)) return
   // Older DOAB entries have legacy numeric IDs that are not modern handles.
   const url = handle ? 'https://directory.doabooks.org/handle/20.500.12854/'+handle :
     doi ? 'https://doi.org/'+doi : 'https://openalex.org/'+key

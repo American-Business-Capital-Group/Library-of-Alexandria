@@ -9,7 +9,7 @@ const abcg='https://abc-angels.com'
 export const route=()=>window.location.pathname.replace(/\/+$/,'')||'/'
 const links=[['/','Home'],['/about','About'],['/download','Download']]
 export function Footer(){
- return <footer><span>{title} v1.08</span> · Artificial Intelligence Designed Exclusively by the <a href={abcg} target="_blank" rel="noreferrer">American Business Capital Group, Inc.</a> © 2026 All Rights Reserved</footer>
+ return <footer><span>{title} v1.09</span> · Artificial Intelligence Designed Exclusively by the <a href={abcg} target="_blank" rel="noreferrer">American Business Capital Group, Inc.</a> © 2026 All Rights Reserved</footer>
 }
 
 function Header({path}:{path:string}){
@@ -83,7 +83,7 @@ function About(){
    <h1>About the Library</h1>
    <p className="foyer-intro">The Library of Alexandria is an open-source search engine and private bookshelf for readers, students and researchers.</p>
    <section><h2>Find a work</h2>
-    <p>Browse nonfiction, textbooks and academic papers, or search by title, author, ISBN or DOI. Choose a source to see its catalog. Filter by subject, year, language, open access or PDF availability.</p>
+    <p>Browse nonfiction, textbooks and academic papers, or search by title, author, ISBN, DOI or OCLC number. You can also paste a WorldCat link. Choose a source to see its catalog. Filter by subject, year, language, open access or PDF availability.</p>
     <p>Book records come from the Directory of Open Access Books, Open Textbook Library, OpenStax, Open Library and OpenAlex. For papers, the library searches OpenAlex, PubMed Central, arXiv and Crossref. A work can appear in several sources.</p>
     <p>Choose Hosted books to read complete, licensed PDFs here. Other records lead to the original source, where some publishers require a subscription. You can save a record without downloading the whole text.</p>
    </section>

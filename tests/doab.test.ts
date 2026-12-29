@@ -62,6 +62,14 @@ test('DOAB targets ISBN, DOI, author, title, language, dates and PDF metadata',a
   }
 })
 
+test('linked DOAB records preserve literal DOI delimiters and distinguish prefixes',async t=>{
+  t.mock.method(globalThis,'fetch',async()=>Response.json({meta:{count:2},results:[
+    item,{...item,id:'https://openalex.org/W3201',doi:'10.1234/other-renew'}]}))
+  const prefix={...query,q:'10.1234/re',key:{type:'doi',value:'10.1234/re'}}
+  assert.deepEqual((await doab({...prefix,suggest:true})).items.map(w=>w.doi),['10.1234/renew'])
+  assert.deepEqual((await doab(prefix)).items,[])
+})
+
 test('offline DOAB fallback spans multiple pages and indexes alternate ISBNs',async t=>{
   t.mock.method(globalThis,'fetch',async()=>new Response(null,{status:429}))
   const seen = new Set<string>()

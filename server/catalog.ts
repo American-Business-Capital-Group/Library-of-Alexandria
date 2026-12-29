@@ -22,6 +22,7 @@ const otl = 'https://open.umn.edu/opentextbooks/textbooks'
 import {row,list,rows,plain,strings,norm,words,digitYear,languages,language,httpsUrl,lookup,matches,localMatch,doiOf,rank,isbnRE,arxivRE,empty, type Query, type Page, type Row} from '../src/query.js'
 import {matchesLive,openAlexClient} from '../src/openalex.js'
 import {findIsbn,isbnTerms,normalizeIsbn} from '../src/isbn.js'
+import {oclcNumber} from '../src/query.js'
 
 function book(key:string, isbn:string, title:string, author:string, year:number, publisher:string, subjects:string[],open=false):Work {
   return { id:'ol:'+key, title, authors:[author], year, publisher, subjects, isbn, identifiers:[key],
@@ -91,7 +92,7 @@ async function openLibrary(i:Query):Promise<Page> {
     clauses.push(parts.length===1?parts[0]:'('+parts.join(' OR ')+')')
   }
   else if(type==='olid') clauses.push(value.endsWith('W')?'key:/works/'+value:'edition_key:'+value)
-  else if(type==='lccn' || type==='oclc') clauses.push(type+':'+value)
+  else if(type==='lccn' || type==='oclc') clauses.push(type+':'+value+(type==='oclc' && i.suggest?'*':''))
   else if(type==='text' && words(i.q)) clauses.push(i.suggest ? 'title:('+words(i.q)+'*)' : '('+words(i.q)+')')
   if(i.kind==='textbook') clauses.push('subject:textbooks')
   if(i.author) clauses.push('author:('+words(i.author)+')')
@@ -123,7 +124,12 @@ async function openLibrary(i:Query):Promise<Page> {
     if(type==='isbn' && !isbn) continue
     const publishers=strings(r.publisher)
     const langs=strings(r.language).map(language).filter(Boolean)
-    const identifiers=[key,...(type==='olid' && value!==key?[value]:[]), ...strings(r.oclc).slice(0,2).map(x=>'OCLC:'+x),...strings(r.lccn).slice(0,2).map(x=>'LCCN:'+x),...isbns.filter(x=>x!==isbn)]
+    const numbers=list(r.oclc).map(x=>typeof x==='string' || Number.isSafeInteger(x) ? String(x).trim() : '')
+      .map(x=>oclcNumber(/^\d+$/.test(x)?'OCLC:'+x:x)).filter((x):x is string=>!!x)
+    const selected=type==='oclc'?numbers.find(n=>i.suggest?n.startsWith(value):n===value):undefined
+    if(type==='oclc' && !selected)continue
+    const oclcs=selected?[selected,...numbers.filter(n=>n!==selected)]:numbers
+    const identifiers=[key,...(type==='olid' && value!==key?[value]:[]), ...oclcs.slice(0,2).map(x=>'OCLC:'+x),...strings(r.lccn).slice(0,2).map(x=>'LCCN:'+x),...isbns.filter(x=>x!==isbn)]
     items.push({id:'ol:'+key,kind:textbook?'textbook':'nonfiction',title,authors:strings(r.author_name).slice(0,60),
       year:digitYear(r.first_publish_year), publisher:publishers.find(s=>i.publisher && norm(s).includes(norm(i.publisher))) || publishers[0],
       source:OL,url:'https://openlibrary.org/'+(key.endsWith('W')?'works/':'books/')+key,open:r.ebook_access==='public',
@@ -212,10 +218,10 @@ function sources(i:Query) {
   }
   const type=i.key.type, broad=!!i.source || !i.suggest
   if(i.kind!=='paper'){
-    if(i.kind!=='textbook' && type==='doab') add(DOAB)
+    if(i.kind!=='textbook' && (type==='doab'||type==='oclc')) add(DOAB)
     if(i.kind!=='nonfiction' && type==='openstax') add(STAX)
     if(i.kind!=='textbook' && ['text','isbn','doi','openalex'].includes(type)){
-      if(broad || i.kind==='nonfiction' || type==='isbn') add(DOAB)
+      if(broad || i.kind==='nonfiction' || type==='isbn' || type==='doi') add(DOAB)
       if(broad || i.kind==='nonfiction' || type!=='text') add(BOOKS)
     }
     if(i.kind!=='nonfiction' && ['text','isbn','otl'].includes(type)){

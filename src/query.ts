@@ -27,6 +27,15 @@ function httpsUrl(value:unknown) {
   } catch { return }
 }
 
+// Bibliographic exports use several OCLC prefixes. Bare digits still go
+// through the regular ISBN or title parser unless the field is known.
+function oclcNumber(raw:string) {
+  const value=raw.trim()
+  const labeled=/^(?:OCLC\s*[:#]?\s*|\(OCoLC\)\s*)(?:(?:ocm|ocn|on)\s*)?(\d+)$/i.exec(value)
+  const marc=/^(?:ocm(\d{8})|ocn(\d{9})|on(\d{10,}))$/i.exec(value)
+  return (labeled?.[1] || marc?.[1] || marc?.[2] || marc?.[3])?.replace(/^0+(?=\d)/,'')
+}
+
 function lookup(q:string, suggest:boolean) {
   // A pasted source link can contain an edition slug, tracking parameters,
   // a section anchor, or a percent-encoded identifier. Never fetch that URL.
@@ -41,17 +50,20 @@ function lookup(q:string, suggest:boolean) {
       .replace(/^https:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/(\d+)\/?$/i,'PMID:$1')
       .replace(/^https:\/\/(?:api\.)?openalex\.org\/(?:works\/)?(W\d+)\/?$/i,'$1')
       .replace(/^https:\/\/openlibrary\.org\/(?:works|books)\/(OL\d+[WM])(?:\/.*)?$/i,'$1')
+      .replace(/^https:\/\/(?:(?:www|search)\.)?worldcat\.org\/(?:oclc|title(?:\/[^/]+\/oclc)?)\/(\d+)\/?$/i,'OCLC:$1')
       .replace(/^https:\/\/(?:www\.)?arxiv\.org\/(?:abs|pdf|html)\/(.+?)\/?$/i,'$1')
       .replace(/^https:\/\/(?:dx\.)?doi\.org\//i,'')
   }
   if(/^https:\/\/directory\.doabooks\.org\//i.test(s)) s=s.replace(/\/$/,'')
   const handle=/^(?:doab[:# ]+|https?:\/\/directory\.doabooks\.org\/handle\/20\.500\.12854\/)(\d+(?:\.\d+)*)$/i.exec(s)
   if(handle) return {type:'doab',value:handle[1]}
+  const oclc=oclcNumber(s)
+  if(oclc) return {type:'oclc',value:oclc}
   const isbn=normalizeIsbn(s)
   if(isbnRE.test(isbn) || (/^\d{3,12}$/.test(isbn) && (suggest || /^97[89]/.test(isbn) || /^isbn/i.test(q)))) return {type:'isbn', value:isbn}
   if(/^OL\d+[WM]$/i.test(s)) return {type:'olid',value:s.toUpperCase()}
   if(/^W\d+$/i.test(s)) return {type:'openalex',value:s.toUpperCase()}
-  const numeric = /^(pmid|pmcid|pmc|otl|oclc|lccn|openstax)\s*[:#]?\s*(?:PMC)?(\d+)$/i.exec(s)
+  const numeric = /^(pmid|pmcid|pmc|otl|lccn|openstax)\s*[:#]?\s*(?:PMC)?(\d+)$/i.exec(s)
   if(numeric) return {type:numeric[1].toLowerCase().replace(/^pmc$/,'pmcid'),value:numeric[2]}
   const accession=s.replace(/\.pdf$/i,'')
   if(arxivRE.test(accession)) return {type:'arxiv',value:accession.replace(/v\d+$/i,'')}
@@ -72,8 +84,13 @@ function contributorMatch(names:string[],term?:string){
     return parts.every(part=>normalized.includes(part))
   })
 }
+// Match all terms within the specified field. A publisher such as Cambridge
+// University Press must survive a "Cambridge Press" filter after pagination.
+function fieldMatch(normalized:string,terms:string[]) {
+  return terms.every(word=>normalized.includes(word))
+}
 function matches(w:Work,i:Query) {
-  const has = (s:string,term?:string) => !term || norm(s).includes(norm(term))
+  const has = (s:string,term?:string) => !term || fieldMatch(norm(s),norm(term).split(' '))
   return (!i.kind || w.kind===i.kind) && (!i.source || w.source===i.source) &&
     (!i.language || w.language===i.language || !!w.otherLanguages?.includes(i.language)) &&
     (!i.open || w.open) && (!i.pdf || !!w.pdf) &&
@@ -84,6 +101,10 @@ function localMatch(w:Work,q:Query) {
   const term = norm(q.key.value)
   if(!term) return !q.q
   if(q.key.type==='isbn') return !!findIsbn([w.isbn||'',...w.identifiers||[]].map(normalizeIsbn),q.key.value,q.suggest)
+  if(q.key.type==='oclc') return (w.identifiers||[]).some(id=>{
+    const number=oclcNumber(id)
+    return q.suggest ? number?.startsWith(q.key.value) : number===q.key.value
+  })
   if(q.key.type==='doi') return q.suggest ? w.doi?.toLowerCase().startsWith(q.key.value) : w.doi?.toLowerCase()===q.key.value
   const ids = [w.doi,w.isbn,...w.identifiers||[]].filter(Boolean).join(' ')
   if(q.key.type!=='text'){
@@ -95,6 +116,17 @@ function localMatch(w:Work,q:Query) {
   }
   const text=norm([w.title,...w.authors,w.publisher,...w.subjects,ids].join(' '))
   return term.split(' ').every(token=>text.includes(token))
+}
+
+// Keep a selected number visible in the suggestion and in the submitted
+// search. Replacing an identifier with a long, ambiguous title loses editions.
+export function suggestedIdentifier(work:Work, key:Query['key']) {
+  if(key.type==='oclc'){
+    const id=work.identifiers?.map(oclcNumber).find(n=>n?.startsWith(key.value))
+    if(id)return 'OCLC:'+id
+  }
+  if(key.type==='doi' && work.doi?.toLowerCase().startsWith(key.value) && work.doi.length<=160)return work.doi
+  if(key.type==='isbn')return findIsbn([work.isbn||'',...work.identifiers||[]].map(normalizeIsbn),key.value,true)
 }
 
 function doiOf(value:unknown) {
@@ -129,4 +161,4 @@ function rank(items:Work[],i:Query,distinctEditions=false) {
 
 
 export type { Query, Page, Row }
-export { row,list,rows,plain,strings,norm,words,digitYear,languages,language,httpsUrl,lookup,matches,contributorMatch,localMatch,doiOf,rank,isbnRE,arxivRE,empty }
+export { row,list,rows,plain,strings,norm,words,digitYear,languages,language,httpsUrl,lookup,matches,contributorMatch,fieldMatch,oclcNumber,localMatch,doiOf,rank,isbnRE,arxivRE,empty }

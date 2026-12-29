@@ -20,6 +20,12 @@ test('DOAB indexes the entire export past page 500 and distinguishes chapter lin
     UPDATE doab_books SET isbn='9781936126460', credit='Walker',yr=2010 WHERE rowid BETWEEN 1 AND 21;
     UPDATE doab_books SET codes='9780374275631 193612646X', credit='Walker',yr=1999 WHERE rowid=22;
     UPDATE doab_books SET isbn='9781936126460',credit='Smith' WHERE rowid=23;
+    UPDATE doab_books SET publisher='Cambridge University Press',title='Early childhood education '||rowid WHERE rowid<=23;
+    UPDATE doab_books SET codes='9780374275631 OCLC:889521691' WHERE rowid IN (1,2);
+    UPDATE doab_books SET codes='OCLC:8895216910 9780374275631' WHERE rowid=3;
+    UPDATE doab_books SET codes='OCLC:123456789 889521691' WHERE rowid=4;
+    UPDATE doab_books SET doi='10.1007/978-3-031-1'||rowid WHERE rowid<=7;
+    UPDATE doab_books SET doi='10.1007/978-031-3-1'||rowid WHERE rowid BETWEEN 8 AND 20;
     INSERT INTO doab_books(rowid,handle,title,credit,yr,isbn,codes,doi)
     VALUES (10001,'188218','Économie et marchés','Patel',2005,'9780123456789','0123456789','10.9876/example');`)
   db.close()
@@ -55,4 +61,21 @@ test('DOAB indexes the entire export past page 500 and distinguishes chapter lin
   assert.equal((await search({...exact,yearFrom:2000})).sourceTotal,21)
   assert.equal((await search({...query,q:'9781936126'})).sourceTotal,0)
   assert.equal((await search({...query,q:'9781936126',suggest:true})).items.length,7)
+  const control=await search({...query,q:'OCLC:889521691'})
+  assert.equal(control.sourceTotal,2)
+  assert.deepEqual(control.items.map(w=>w.id).sort(),['doab:1','doab:2'])
+  assert.equal((await search({...query,q:'OCLC:88952'})).sourceTotal,0)
+  assert.equal((await search({...query,q:'OCLC:88952',suggest:true})).items.length,3)
+  assert.equal((await search({...query,q:'https://search.worldcat.org/title/889521691'})).sourceTotal,2)
+  const doi=await search({...query,q:'10.1007/978-3-031-1',suggest:true})
+  assert.equal(doi.items.length,7)
+  assert.ok(doi.items.every(w=>w.doi?.startsWith('10.1007/978-3-031-1')))
+  const filtered={...query,publisher:'Cambridge Press',subject:'early education'}
+  const page1=await search(filtered)
+  const page2=await search({...filtered,page:2})
+  assert.equal(page1.sourceTotal,23)
+  assert.equal(page1.items.length,20)
+  assert.equal(page2.items.length,3)
+  assert.equal(new Set([...page1.items,...page2.items].map(w=>w.id)).size,23)
+  assert.equal((await search({...filtered,publisher:'Cambridge Health'})).sourceTotal,0)
 })

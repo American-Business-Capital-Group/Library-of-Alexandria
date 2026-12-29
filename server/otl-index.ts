@@ -1,6 +1,6 @@
 import type { Work } from '../src/types.js'
 import { norm, type Query, type Page } from './catalog.js'
-import { contributorMatch } from '../src/query.js'
+import { contributorMatch, fieldMatch } from '../src/query.js'
 import { findIsbn } from '../src/isbn.js'
 import { otlRows, type OtlRow } from './otl-data.js'
 
@@ -30,7 +30,7 @@ export async function indexedOtl(i: Query): Promise<Page> {
     return { items: [], total: 0, more: false }
   }
   const query = type === 'text' ? norm(i.q) : ''
-  const subject = norm(i.subject || ''), publisher = norm(i.publisher || '')
+  const subject = norm(i.subject || '').split(' '), publisher = norm(i.publisher || '').split(' ')
   const terms = query.split(' ')
   const found = (index ??= makeIndex()).filter(entry => {
     const [id, , , year, lang, , , isbns, , pdf] = entry.row
@@ -38,8 +38,8 @@ export async function indexedOtl(i: Query): Promise<Page> {
     if (type === 'isbn' && !findIsbn(isbns, value, i.suggest)) return false
     return (!i.language || lang === i.language) && (!i.pdf || !!pdf) &&
       (!i.yearFrom || (year ?? 0) >= i.yearFrom) && (!i.yearTo || (year ?? Infinity) <= i.yearTo) &&
-      contributorMatch(entry.row[2],i.author) && (!publisher || entry.publisher.includes(publisher)) &&
-      (!subject || entry.subjects.includes(subject)) && (!query || terms.every(term => entry.text.includes(term)))
+      contributorMatch(entry.row[2],i.author) && fieldMatch(entry.publisher,publisher) &&
+      fieldMatch(entry.subjects,subject) && fieldMatch(entry.text,terms)
   })
   if (i.sort === 'title') found.sort((a, b) => a.row[1].localeCompare(b.row[1]))
   else if (i.sort === 'newest') found.sort((a, b) => (b.row[3] ?? 0) - (a.row[3] ?? 0))
