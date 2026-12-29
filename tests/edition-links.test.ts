@@ -6,6 +6,7 @@ import {join} from 'node:path'
 import {catalogForReader,invalidateEditions,matchBook,withEditions} from '../server/editions.js'
 import {heldDigests} from '../server/publication-holds.js'
 import {catalogSearch} from '../src/discovery.js'
+import {lookup,suggestedIdentifier} from '../src/query.js'
 import type {Work,Results} from '../src/types.js'
 
 const copy={sha256:'a'.repeat(64),bytes:1200,pages:6,license:'CC BY 4.0',credit:'Author',
@@ -43,6 +44,53 @@ test('a verified OpenAlex ID survives missing metadata, never a conflicting DOI 
   assert.equal(matchBook({openalex:'W221',title:'Unknown'},map(book)),copy)
   assert.equal(matchBook({...keys,doi:'10.3210/x'},map(book)),undefined)
   assert.equal(matchBook(keys,map(book,{...book,id:'doab:152'})),undefined)
+})
+
+test('selecting a partial catalog ID keeps the exact edition even for common titles',()=>{
+  const hint=(work:Work,q:string)=>suggestedIdentifier(work,lookup(q,true))
+  assert.equal(hint(record,'DOAB:13'),'DOAB:133.2')
+  assert.equal(hint(record,'DOAB:134'),undefined)
+  assert.equal(hint({...record,id:'oa:W221'},'W22'),'W221')
+  assert.equal(hint({...record,identifiers:['W431','W243']},'W24'),'W243')
+  assert.equal(hint({...record,id:'otl:803'},'OTL:80'),'OTL:803')
+  assert.equal(hint({...record,identifiers:['OpenStax:123']},'openstax:12'),'OPENSTAX:123')
+  assert.equal(hint({...record,id:'doab:133.2a'},'DOAB:13'),undefined)
+})
+
+test('All suggestions and exact lookups surface verified copies without bypassing filters or holds',async t=>{
+  const root=mkdtempSync(join(tmpdir(),'edition-fallback-'))
+  const original=process.env.OPENALEX_DIRECTORY
+  t.after(()=>{
+    invalidateEditions()
+    if(original===undefined)delete process.env.OPENALEX_DIRECTORY
+    else process.env.OPENALEX_DIRECTORY=original
+    rmSync(root,{recursive:true,force:true})
+  })
+  process.env.OPENALEX_DIRECTORY=root
+  mkdirSync(join(root,'fulltext'))
+  const available={...record,identifiers:['W501'],language:'es'}
+  const held={...available,id:'doab:999',identifiers:['W999'],copy:{...copy,sha256:heldDigests()[0]}}
+  writeFileSync(join(root,'fulltext','catalog.json'),JSON.stringify([available,held]))
+  invalidateEditions()
+  const offline=async()=>({items:[],more:false,warnings:['Provider offline']})
+  for(const q of ['W501','DOAB:133.2','10.1234/edu','9783320010214','Economía y educación']){
+    const result=await catalogForReader({q},true,offline)
+    assert.deepEqual(result.items.map(w=>w.copy?.sha256),[copy.sha256],q)
+    assert.deepEqual(result.warnings,['Provider offline'])
+  }
+  for(const q of ['W5','Econ','DOAB:13','10.1234/e']){
+    const hits=await catalogForReader({q,suggest:true,language:'es',pdf:true},true,offline)
+    assert.deepEqual(hits.items.map(w=>w.id),[record.id],q)
+  }
+  for(const input of [{q:'W999'},{q:'W50'},{q:'W501',page:2},{q:'W501',source:'Open Library'},
+    {q:'W5',suggest:true,language:'en'},{q:'W5',suggest:true,kind:'paper' as const},{q:'978332'}]){
+    assert.deepEqual((await catalogForReader(input,true,offline)).items,[])
+  }
+  const alias={...available,id:'oa:W501',source:'OpenAlex',copy:undefined}
+  const mixed=await catalogForReader({q:'W501'},true,async()=>({...await offline(),items:[alias]}))
+  assert.equal(mixed.items.length,1)
+  assert.equal(mixed.items[0].id,alias.id)
+  assert.deepEqual(mixed.items[0].copy,copy)
 })
 
 test('catalog results, fallback links and shelves use the same active manifest',async t=>{

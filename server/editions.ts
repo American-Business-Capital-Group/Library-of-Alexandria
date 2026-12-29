@@ -113,6 +113,23 @@ export async function catalogForReader(input:SearchInput, direct:boolean|undefin
   if(records?.size){
     result.items=result.items.map(w=>decorate(w,records))
     if(result.direct)result.direct=result.direct.map(group=>({...group,fallback:group.fallback.map(w=>decorate(w,records))}))
+    // An exact ID can be absent from the provider response during an outage.
+    // Include local suggestions even when an online catalog has no typeahead.
+    // Never widen a source filter or repeat these matches on later pages.
+    const q=input.q.trim()
+    if(!input.source && input.kind!=='paper' && q.length>=2 && (input.suggest || !input.page || input.page===1)){
+      const key=lookup(q,!!input.suggest)
+      if(input.suggest || key.type!=='text' || (!result.items.length&&!result.more)){
+        // Preserve the ID already displayed (and possibly bookmarked) when
+        // the provider returned the very same verified copy.
+        const present=new Set(result.items.map(item=>item.copy?.sha256))
+        const local=hostedSearch({...input,q,page:1},records).items.filter(item=>!present.has(item.copy?.sha256))
+        if(local.length){
+          const ordered=rank([...local,...result.items],{...input,q,page:1,key})
+          result.items=input.suggest?ordered.slice(0,7):ordered
+        }
+      }
+    }
   }
   return result
 }

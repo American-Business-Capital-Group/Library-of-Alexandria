@@ -8,11 +8,11 @@ import {norm,httpsUrl, type Query, type Page} from './catalog.js'
 
 const source='Directory of Open Access Books'
 const chapterIds=JSON.stringify([...chapterOnly])
-export async function indexedDoab(i:Query):Promise<Page> {
+export async function indexedDoab(i:Query,localOnly=false):Promise<Page> {
   // OpenAlex IDs aren't present in the directory export.
-  if(i.key.type==='openalex') return doab(i)
+  if(i.key.type==='openalex') return localOnly?{items:[],more:false}:doab(i)
   const run=await bookDatabase()
-  if(!run) return doab(i)
+  if(!run) return localOnly?{items:[],more:false}:doab(i)
   const where:string[]=[], parameters:(string|number)[]=[], terms:string[]=[]
   const term=(s:string,field='')=>{
     for(const part of norm(s).split(' ').filter(Boolean)){

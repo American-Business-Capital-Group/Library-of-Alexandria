@@ -121,6 +121,16 @@ function localMatch(w:Work,q:Query) {
 // Keep a selected number visible in the suggestion and in the submitted
 // search. Replacing an identifier with a long, ambiguous title loses editions.
 export function suggestedIdentifier(work:Work, key:Query['key']) {
+  if(key.type==='openalex'){
+    const code=[...work.identifiers||[],work.id.replace(/^oa:/,'')].find(v=>/^W\d+$/.test(v) && v.startsWith(key.value))
+    if(code)return code
+  }
+  if(['doab','otl','openstax'].includes(key.type)){
+    const prefix=key.type+':'
+    const code=[work.id,...work.identifiers||[]].find(v=>v.toLowerCase().startsWith(prefix+key.value) &&
+      /^(?:doab:\d+(?:\.\d+)*|(?:otl|openstax):\d+)$/i.test(v))
+    if(code)return prefix.toUpperCase()+code.slice(prefix.length)
+  }
   if(key.type==='oclc'){
     const id=work.identifiers?.map(oclcNumber).find(n=>n?.startsWith(key.value))
     if(id)return 'OCLC:'+id

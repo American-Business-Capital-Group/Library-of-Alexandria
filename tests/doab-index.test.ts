@@ -30,6 +30,18 @@ test('DOAB indexes the entire export past page 500 and distinguishes chapter lin
     VALUES (10001,'188218','Économie et marchés','Patel',2005,'9780123456789','0123456789','10.9876/example');`)
   db.close()
   const query={q:'',source:'Directory of Open Access Books'}
+  // Two letters use the local catalog. Longer text on All must include
+  // directory results even when the live sources cannot respond.
+  const short=await search({q:'Ec',suggest:true})
+  assert.ok(short.items.some(w=>w.id==='doab:188218'))
+  assert.ok(short.items.length<=7)
+  assert.deepEqual(short.warnings,[])
+  assert.equal((await search({...query,q:'Ec',suggest:true})).items[0]?.id,'doab:188218')
+  const longer=await search({q:'Economie et mar',suggest:true,author:'Patel',yearTo:2005,pdf:false})
+  assert.ok(longer.items.some(w=>w.id==='doab:188218'))
+  assert.equal(longer.more,false)
+  assert.equal((await search({q:'Ec',suggest:true,open:true})).items.some(w=>w.id==='doab:188218'),false)
+  assert.equal((await search({q:'Ec',suggest:true,kind:'paper'})).items.some(w=>w.id==='doab:188218'),false)
   const linked=await search({...query,q:'https://directory.doabooks.org/handle/20.500.12854/98693.3'})
   assert.equal(linked.items[0]?.id,'doab:98693.3')
   assert.equal((await search({...query,q:'DOAB:98693'})).items.length,0)

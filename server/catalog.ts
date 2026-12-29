@@ -222,6 +222,9 @@ function sources(i:Query) {
     if(i.kind!=='nonfiction' && type==='openstax') add(STAX)
     if(i.kind!=='textbook' && ['text','isbn','doi','openalex'].includes(type)){
       if(broad || i.kind==='nonfiction' || type==='isbn' || type==='doi') add(DOAB)
+      // All-tab title suggestions also need the installed directory. Avoid
+      // a second remote OpenAlex lookup on installs without this index.
+      else if(type==='text') add(DOAB,query=>indexedDoab(query,true))
       if(broad || i.kind==='nonfiction' || type!=='text') add(BOOKS)
     }
     if(i.kind!=='nonfiction' && ['text','isbn','otl'].includes(type)){
@@ -255,6 +258,10 @@ export async function search(input:SearchInput, browser=false):Promise<Results>{
   if(i.suggest && q.length<3 && i.source!==OTL && i.source!==STAX){
     const shortlist=[...local,...Object.values(opening).flatMap(pages=>pages.flatMap(page=>page.items))
       .filter(w=>matches(w,i) && localMatch(w,i))]
+    if(q.length===2 && i.key.type==='text' && (!i.source||i.source===DOAB) && (!i.kind||i.kind==='nonfiction')){
+      const directory=await cached(DOAB,i,query=>indexedDoab(query,true)).catch(()=>empty)
+      shortlist.push(...directory.items.filter(w=>matches(w,i)))
+    }
     return {items:q.length>=2?rank(shortlist,i).slice(0,7):[],warnings:[],more:false}
   }
   // Some live endpoints accept only complete identifiers. Retain verified
