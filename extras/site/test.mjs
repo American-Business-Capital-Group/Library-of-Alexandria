@@ -65,7 +65,7 @@ try {
   await bucket.put('openalex/2026-10-14/fulltext/'+sha256+'.pdf',body)
   const incoming=Buffer.from('%PDF-1.7 test only\n%%EOF')
   const digest=createHash('sha256').update(incoming).digest('hex')
-  const addition={...title,id:'doab:112',publisher:'A press',identifiers:['DOAB:112'],pdf:'https://example.org/2.pdf',
+  const addition={...title,id:'doab:112.2',publisher:'A press',identifiers:['DOAB:112.2'],pdf:'https://example.org/2.pdf',
     copy:{...title.copy,bytes:incoming.length,sha256:digest,original:'https://example.org/2.pdf'}}
   const admit=(w=addition,originHeader=origin,data=incoming)=>mf.dispatchFetch(origin+'/api/acquisitions?action=publish',{
     method:'POST',headers:{cookie,origin:originHeader,'content-type':'application/pdf','x-library':'acquisitions',
@@ -109,11 +109,17 @@ try {
   assert.equal((await admit({...addition,copy:{...addition.copy,license:'CC BY-NC 4.0'}})).status,400)
   assert.equal((await admit(addition,origin,Buffer.from('%PDF-1.5 modified\n%%EOF'))).status,422)
   assert.equal((await readBook(digest)).status,404)
+  for(const id of ['doab:112..2','doab:.2','doab:112.','doab:112/2','otl:112.2']){
+    assert.equal((await admit({...addition,id})).status,400)
+  }
   const receipt=await admit()
   assert.equal(receipt.status,200)
-  assert.deepEqual(await receipt.json(),{id:'doab:112',sha256:digest,bytes:incoming.length,verified:true,added:true,count:3})
+  assert.deepEqual(await receipt.json(),{id:'doab:112.2',sha256:digest,bytes:incoming.length,verified:true,added:true,count:3})
   assert.equal((await (await admit()).json()).added,false)
   assert.equal((await admit({...addition,id:'doab:113'})).status,409)
+  const edition=await post('search',{q:'DOAB:112.2',source:'Hosted books'})
+  assert.equal(edition.items[0]?.id,'doab:112.2')
+  assert.equal((await post('search',{q:'DOAB:112',source:'Hosted books'})).items.length,0)
   const coverage=await post('coverage')
   assert.equal(coverage.copies,2)
   assert.equal(coverage.pages,4)

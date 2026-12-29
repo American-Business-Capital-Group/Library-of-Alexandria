@@ -17,7 +17,7 @@ const url=text(4096).url().refine(s=>{
   return u.protocol==='https:' && !u.username && !u.password && !/[?&](?:api[_-]?key|token|x-amz-signature)=/i.test(s)
 })
 const book=z.object({
-  id:text(100).regex(/^(?:doab|otl):\d+$/),title:text(1000),source:z.enum(['Directory of Open Access Books','Open Textbook Library']),
+  id:text(100).regex(/^(?:doab:\d+(?:\.\d+)*|otl:\d+)$/),title:text(1000),source:z.enum(['Directory of Open Access Books','Open Textbook Library']),
   authors:z.array(text(450)).min(1).max(60),kind:z.enum(['nonfiction','textbook']),year:z.number().int().optional(),
   url,pdf:url,open:z.literal(true),subjects:z.array(text(400)).max(80),publisher:text(1000),
   language:text(80).optional(),isbn:text(80).optional(),doi:text(350).optional(),identifiers:z.array(text(500)).max(40).optional(),

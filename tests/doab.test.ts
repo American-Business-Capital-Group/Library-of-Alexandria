@@ -82,3 +82,13 @@ test('offline DOAB fallback spans multiple pages and indexes alternate ISBNs',as
   assert.equal(result.items.length,1)
   assert.equal(result.items[0].doi,'10.1007/978-3-030-80519-7')
 })
+
+test('repository handles preserve numeric edition suffixes',async t=>{
+  const location={...item.locations[0],id:'pmh:oai:directory.doabooks.org:20.500.12854/98693.3'}
+  t.mock.method(globalThis,'fetch',async()=>Response.json({
+    meta:{count:1},results:[{...item,locations:[location]}]
+  }))
+  const result=await doab(query)
+  assert.equal(result.items[0]?.url,'https://directory.doabooks.org/handle/20.500.12854/98693.3')
+  assert(result.items[0]?.identifiers?.includes('DOAB:98693.3'))
+})

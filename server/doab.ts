@@ -18,7 +18,7 @@ function asBook(r: Record<string,unknown>, i: Query): Work | undefined {
   const title = plain(r.title,1000)
   const locations = rows(r.locations).filter(l=>row(l.source).id==='https://openalex.org/'+repository)
   if(!key || !title || !locations.length || r.type!=='book') return
-  const handle = locations.map(l=>plain(l.id).match(/^pmh:oai:(?:directory\.)?doabooks\.org:20\.500\.12854\/(\d+)$/)?.[1]).find(Boolean)
+  const handle = locations.map(l=>plain(l.id).match(/^pmh:oai:(?:directory\.)?doabooks\.org:20\.500\.12854\/(\d+(?:\.\d+)*)$/)?.[1]).find(Boolean)
   const doi = doiOf(r.doi)
   // Older DOAB entries have legacy numeric IDs that are not modern handles.
   const url = handle ? 'https://directory.doabooks.org/handle/20.500.12854/'+handle :
@@ -34,7 +34,7 @@ function asBook(r: Record<string,unknown>, i: Query): Work | undefined {
     url, pdf, open:true, year:digitYear(r.publication_year), language:language(r.language),
     authors:authors.slice(0,60), publisher:publisher || undefined,
     subjects:strings([topic.display_name,row(topic.subfield).display_name,row(topic.field).display_name]),
-    isbn, doi, identifiers:[key,...isbns.filter(x=>x!==isbn)].slice(0,40),
+    isbn, doi, identifiers:[key,...(handle?['DOAB:'+handle]:[]),...isbns.filter(x=>x!==isbn)].slice(0,40),
   }
 }
 

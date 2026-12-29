@@ -16,10 +16,14 @@ test('DOAB indexes the entire export past page 500 and distinguishes chapter lin
   db.exec(`INSERT INTO doab_batches VALUES ('test',10001);
     WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ids WHERE n<10000)
     INSERT INTO doab_books(rowid,handle,title) SELECT n,cast(n AS TEXT),'Example '||n FROM ids;
+    UPDATE doab_books SET handle='98693.3' WHERE rowid=200;
     INSERT INTO doab_books(rowid,handle,title,credit,yr,isbn,codes,doi)
     VALUES (10001,'188218','Économie et marchés','Patel',2005,'9780123456789','0123456789','10.9876/example');`)
   db.close()
   const query={q:'',source:'Directory of Open Access Books'}
+  const linked=await search({...query,q:'https://directory.doabooks.org/handle/20.500.12854/98693.3'})
+  assert.equal(linked.items[0]?.id,'doab:98693.3')
+  assert.equal((await search({...query,q:'DOAB:98693'})).items.length,0)
   const last=await search({...query,page:501})
   assert.equal(last.sourceTotal,10001)
   assert.equal(last.more,false)
