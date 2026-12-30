@@ -47,7 +47,7 @@ test('blank browsing, suggestions and an unexpected provider plan never trigger 
   assert.deepEqual(await catalogSearch({...input,q:''},signal),page)
   assert.deepEqual(await catalogSearch({...input,suggest:true},signal),page)
   assert.deepEqual(await resolveSources(input,{...page,direct:[{feed:'books',fallback:[],hasMore:false}]},signal),page)
-  const filtered=await search({...input,open:true},true)
+  const filtered=await search({...input,pdf:true},true)
   assert.match(filtered.warnings[0],/filter/)
   assert.deepEqual(calls,['/api/desk','/api/desk'])
 })
@@ -73,4 +73,24 @@ test('cancelling a title query cannot start the next scan',async t=>{
   })
   await assert.rejects(catalogSearch(input,controller.signal),{name:'AbortError'})
   assert.equal(calls,1)
+})
+
+test('private filters persist across continuations and progress can cancel the next request',async t=>{
+  const query={...input,open:true,yearFrom:1991,yearTo:2020,language:'en'}
+  const progress:number[][]=[]
+  let calls=0
+  t.mock.method(globalThis,'fetch',async (url:string,init:RequestInit)=>{
+    assert.equal(url,'/api/desk')
+    const {data}=JSON.parse(String(init.body))
+    assert.deepEqual(data,{...query,direct:false,...(calls?{cursors:{title:'filtered'}}:{})})
+    calls++
+    return Response.json({...page,scan:calls===1?'filtered':'again',progress:{checked:10*calls,total:35}})
+  })
+  const controller=new AbortController()
+  await assert.rejects(catalogSearch(query,controller.signal,(checked,total)=>{
+    progress.push([checked,total])
+    if(checked===20)controller.abort()
+  }),{name:'AbortError'})
+  assert.deepEqual(progress,[[10,35],[20,35]])
+  assert.equal(calls,2)
 })

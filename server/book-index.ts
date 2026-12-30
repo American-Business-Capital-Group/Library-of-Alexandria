@@ -53,82 +53,118 @@ function before(a:string,b:string){
   }
   return a.length<b.length
 }
-function lowerBound(n:number,key:(i:number)=>string,term:string){
+function boundary(n:number,skip:(i:number)=>boolean){
   let lo=0,hi=n
   while(lo<hi){
     const mid=Math.floor((lo+hi)/2)
-    if(before(key(mid),term))lo=mid+1
+    if(skip(mid))lo=mid+1
     else hi=mid
   }
   return lo
 }
 
-// Each volume is independently sorted by normalized title. The preceding
-// block can contain the first match, even if the next block starts on an
-// exact match. Only a boundary crossing can require a second block.
-async function titleRows(read:ReadObject,volume:Volume,term:string,start:number,take:number){
-  const m=await manifest(read,volume)
-  const at=lowerBound(m.chunks.length,j=>m.chunks[j][0],term)
-  const first=Math.max(0,at-1,Math.floor(start/m.size))
+// The same two boundaries work on manifest keys and on titles within a block.
+function span(n:number,key:(index:number)=>string,term:string){
+  const first=boundary(n,j=>before(key(j),term))
+  const end=first+boundary(n-first,j=>key(first+j).startsWith(term))
+  return {first,end}
+}
+type Candidate={volume:number;id:string;m:Manifest;index:number;start:number}
+function eligible(book:Book,i:Query){
+  if(i.open && book[3]!==true)return false
+  if(i.language && language(book[4])!==i.language)return false
+  if(i.yearFrom || i.yearTo){
+    const year=digitYear(book[2])
+    if(!year || (i.yearFrom && year<i.yearFrom) || (i.yearTo && year>i.yearTo))return false
+  }
+  return true
+}
+
+async function titleRows(read:ReadObject,c:Candidate,term:string,i:Query,take:number){
+  const {id,m,index,start}=c,base=index*m.size
+  const block=await readBlock(read,id,m.chunks[index])
+  if(block.length!==Math.min(m.count-base,m.size))throw Error('Wrong block size')
+  // Only boundary searches need to normalize strings. Discard rows that fail
+  // metadata filters before constructing their display records.
+  const {first,end}=span(block.length,n=>norm(block[n][1]||''),term)
   const rows:{work:Work;offset:number}[]=[]
-  for(let j=first;j<m.chunks.length && j<=first+1;j++){
-    const chunk=m.chunks[j]
-    if(!before(chunk[0],term) && !chunk[0].startsWith(term))break
-    const block=await readBlock(read,volume.id,chunk)
-    const base=m.size*j
-    if(block.length!==Math.min(m.count-base,m.size))throw Error('Wrong block size')
-    const key=(n:number)=>norm(block[n][1]||'')
-    const from=Math.max(start-base,lowerBound(block.length,key,term))
-    for(let k=from;k<block.length;k++){
-      if(!key(k).startsWith(term))return rows
-      rows.push({work:asWork(block[k]),offset:base+k})
-      if(rows.length===take)return rows
-    }
+  for(let k=Math.max(start-base,first);k<end;k++){
+    if(!eligible(block[k],i))continue
+    rows.push({work:asWork(block[k]),offset:base+k})
+    if(rows.length===take)break
   }
   return rows
 }
 
-// Each request checks at most ten volumes. The browser follows "scan"
-// within a page. Only a confirmed extra hit creates a user-facing Next page.
+// Cap each request at one registry, ten manifests and twenty blocks. A
+// filtered prefix can span many blocks of one volume. Resume at the first
+// unexamined row, even if we've filled a page and need only one extra match.
 async function prefixPage(i:Query,read:ReadObject,registry:Registry):Promise<Results>{
   const term=norm(i.q),{count,volumes,version,complete}=registry
   const archive={version,complete:complete===true}
   const items:Work[]=[]
-  if(!term || term.length>512)return {archive,items,more:false,warnings:['Enter the first letters or numbers of a title.']}
+  const page={archive,items,more:false,warnings:[]}
+  if(!term || term.length>512)return {...page,warnings:['Enter the first letters or numbers of a title.']}
+  const filtered=!!(i.open || i.language || i.yearFrom || i.yearTo)
+  // Keep existing unfiltered bookmarks valid. Normalized titles can never
+  // contain a pipe, so a filtered cursor cannot alias an unfiltered one.
+  const signature=filtered?[term,i.language,i.yearFrom,i.yearTo,i.open?1:0].join('|'):term
   const token=i.cursors?.title
   let volume=0,offset=0,remaining=i.suggest?7:pageSize
   if(token){
     const cursor=JSON.parse(token)
     if(!Array.isArray(cursor) || cursor.length!==6 || i.suggest)invalid()
-    const [size,page,prefix,v,pos,left]=cursor
-    if(size!==count || page!==i.page || prefix!==term || ![v,pos,left].every(Number.isSafeInteger) ||
+    const [size,number,prefix,v,pos,left]=cursor
+    if(size!==count || number!==i.page || prefix!==signature || ![v,pos,left].every(Number.isSafeInteger) ||
       v<0 || v>=volumes.length || pos<0 || pos>=volumes[v].count || left<0 || left>pageSize)invalid()
     volume=v;offset=pos;remaining=left
   }else if(i.page!==1)invalid()
-  const end=Math.min(volume+(i.suggest?2:10),volumes.length)
-  const page={archive,items,more:false,warnings:[]}
-  while(volume<end){
-    // Try one volume first for common prefixes, then up to three at a time.
-    const width=volume===0 || offset>0?1:3
-    const group=volumes.slice(volume,Math.min(end,volume+width))
-    const blocks=await Promise.all(group.map((v,j)=>titleRows(read,v,term,j===0?offset:0,remaining+1)))
-    for(const block of blocks){
-      for(const row of block){
-        if(remaining===0){
-          const title=JSON.stringify([count,i.page+1,term,volume,row.offset,pageSize])
-          return {...page,more:true,next:{title}}
-        }
-        items.push(row.work)
-        remaining--
-        if(i.suggest && !remaining)return page
+  const resume=(v:number,start:number)=>({...page,progress:{checked:v,total:volumes.length},
+    scan:JSON.stringify([count,i.page,signature,v,start,remaining])})
+  const limit=Math.min(volume+(i.suggest?2:10),volumes.length)
+  let budget=i.suggest?4:20
+  while(volume<limit && budget){
+    // A common title usually needs just one read. Use bounded parallel
+    // reads after that, preserving the original volume and row order.
+    const width=volume===0 || offset>0?1:5
+    const group=volumes.slice(volume,Math.min(limit,volume+width))
+    const manifests=await Promise.all(group.map(v=>manifest(read,v)))
+    const candidates:Candidate[]=[]
+    for(const [j,m] of manifests.entries()){
+      const start=j===0?offset:0
+      const {first,end}=span(m.chunks.length,k=>m.chunks[k][0],term)
+      // An exact first key may have duplicates in the preceding block.
+      const from=Math.max(0,first-1,Math.floor(start/m.size))
+      const until=filtered && !i.suggest?end:Math.min(end,from+2)
+      for(let k=from;k<until && candidates.length<=budget;k++){
+        candidates.push({volume:volume+j,id:group[j].id,m,index:k,start:Math.max(start,k*m.size)})
       }
-      volume++
-      offset=0
+      if(candidates.length>budget)break
     }
+    let at=0
+    while(at<candidates.length){
+      if(!budget)return resume(candidates[at].volume,candidates[at].start)
+      const size=width===1 && at===0?1:5
+      const batch=candidates.slice(at,at+Math.min(size,budget))
+      const blocks=await Promise.all(batch.map(c=>titleRows(read,c,term,i,remaining+1)))
+      budget-=batch.length
+      for(const [j,block] of blocks.entries()){
+        for(const row of block){
+          if(remaining===0){
+            const title=JSON.stringify([count,i.page+1,signature,batch[j].volume,row.offset,pageSize])
+            return {...page,more:true,next:{title}}
+          }
+          items.push(row.work)
+          remaining--
+          if(i.suggest && !remaining)return page
+        }
+      }
+      at+=batch.length
+    }
+    volume+=group.length
+    offset=0
   }
-  if(!i.suggest && volume<volumes.length)
-    return {...page,scan:JSON.stringify([count,i.page,term,volume,0,remaining])}
-  return page
+  return !i.suggest && volume<volumes.length?resume(volume,0):page
 }
 
 // Publishing the registry is the last operation of each verified upload.
@@ -139,7 +175,10 @@ export async function bookIndex(i:Query,read:ReadObject=catalogObject):Promise<R
   const filtered=i.open || i.pdf || i.language || i.yearFrom || i.yearTo || i.publisher ||
     i.subject || i.author || (i.sort && i.sort!=='relevance')
   if(titles){
-    if(filtered || (i.kind && i.kind!=='nonfiction'))
+    if(i.yearFrom && i.yearTo && i.yearFrom>i.yearTo)
+      return {items:[],more:false,warnings:['The first year must be earlier than or equal to the last year.']}
+    if(i.pdf || i.author || i.publisher || i.subject || (i.language && !/^[a-z]{2}$/.test(i.language)) ||
+      (i.sort && i.sort!=='relevance') || (i.kind && i.kind!=='nonfiction'))
       return {items:[],more:false,warnings:['Choose OpenAlex for live searches with filters.']}
   }else if(i.source!=='OpenAlex' || i.kind!=='nonfiction' || i.suggest || i.q || filtered)return
   const raw=await read('registry.json')
@@ -151,7 +190,7 @@ export async function bookIndex(i:Query,read:ReadObject=catalogObject):Promise<R
   const {volumes,count,version}=registry
   if(version!==edition || !Array.isArray(volumes) || !Number.isSafeInteger(count) || count<=0 ||
       volumes.reduce((n,v)=>n+v.count,0)!==count) throw Error('Incomplete index')
-  if(titles && (i.q || i.suggest))return prefixPage(i,read,registry)
+  if(titles && (i.q || i.suggest || filtered))return prefixPage(i,read,registry)
   const start=(i.page-1)*pageSize,end=Math.min(count,start+pageSize)
   const items:Work[]=[]
   let base=0

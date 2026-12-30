@@ -6,7 +6,8 @@ import { lookup, rank, row, titleIndex, type Query } from './query.js'
 
 // A sparse prefix may need several bounded reads to complete one page.
 // Keep partial matches private until the page is known to be complete.
-async function searchTitles(input:SearchInput,signal:AbortSignal):Promise<Results> {
+type ScanProgress=(checked:number,total:number)=>void
+async function searchTitles(input:SearchInput,signal:AbortSignal,progress?:ScanProgress):Promise<Results> {
   const items:Work[]=[]
   const scanned=new Set<string>()
   let cursors=input.cursors, edition:string|undefined
@@ -21,13 +22,14 @@ async function searchTitles(input:SearchInput,signal:AbortSignal):Promise<Result
     edition=result.archive.version
     items.push(...result.items)
     if(!result.scan)return {...result,items}
+    if(result.progress)progress?.(result.progress.checked,result.progress.total)
     scanned.add(result.scan)
     cursors={title:result.scan}
   }
 }
 
-export async function catalogSearch(input:SearchInput, signal:AbortSignal) {
-  if(input.source===titleIndex)return searchTitles(input,signal)
+export async function catalogSearch(input:SearchInput, signal:AbortSignal, progress?:ScanProgress) {
+  if(input.source===titleIndex)return searchTitles(input,signal,progress)
   const result=await api<Results>('search',{...input,direct:true},signal)
   if(!result.direct?.length && !result.archive) return result
   const resolved=await resolveSources(input,result,signal)

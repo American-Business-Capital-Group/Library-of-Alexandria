@@ -15,6 +15,7 @@ export interface SearchInput {
 }
 export interface Results {
  archive?:{version:string;complete:boolean};
+ progress?:{checked:number;total:number}
  scan?:string
  direct?:Array<{feed:'books'|'papers'|'arxiv';fallback:Work[];hasMore:boolean}>; omitIds?:string[];
  items:Work[]; warnings:string[]; more:boolean; sourceTotal?:number; next?:Cursors }

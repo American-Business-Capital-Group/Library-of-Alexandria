@@ -258,7 +258,7 @@ try {
   for(let n=1;n<=11;n++){
     const id=String(n).padStart(4,'0'),count=n===11?18:1
     const records=Array.from({length:count},(_,i)=>['W'+(800000+n*100+i),
-      n===11?'978123 ways to learn':'100 lessons',2026,false,'en'])
+      n===11?'978123 ways to learn':'100 lessons',i===0?2025:2026,i%2===0,i===2?'fr':'en'])
     const data=gzipSync(JSON.stringify(records))
     await bucket.put(root+id+'/00001.bin',data)
     await bucket.put(root+id+'/manifest.json',JSON.stringify({
@@ -281,6 +281,18 @@ try {
   assert.equal(rest.items.length,2)
   assert(!rest.more && !rest.scan && !rest.direct)
   assert.equal(new Set([...page.items,...rest.items].map(w=>w.id)).size,18)
+  const filtered={...input,yearFrom:2026,yearTo:2026,language:'en',open:true}
+  const startFilter=await post('search',filtered)
+  assert.deepEqual(startFilter.progress,{checked:10,total:11})
+  const finishFilter=await post('search',{...filtered,cursors:{title:startFilter.scan}})
+  assert(!finishFilter.more && !finishFilter.direct && !finishFilter.scan && !finishFilter.warnings.length)
+  assert.equal(finishFilter.items.length,7)
+  assert(finishFilter.items.every(w=>w.open && w.language==='en' && w.year===2026))
+  const changed=await post('search',{...filtered,language:'fr',cursors:{title:startFilter.scan}})
+  assert(changed.warnings.length && !changed.items.length && !changed.direct)
+  const emptyTitle=await post('search',{...filtered,q:''})
+  assert(emptyTitle.warnings.length && !emptyTitle.items.length && !emptyTitle.scan)
+  console.log('Passed Worker private title filters, volume progress and cursor isolation.')
   console.log('Passed Worker title index, literal numeric search, suggestions, continuations and paging.')
   console.log('Passed Worker account, roles, sessions, search, shelf, quotes, large records and write conflicts.')
 } finally {

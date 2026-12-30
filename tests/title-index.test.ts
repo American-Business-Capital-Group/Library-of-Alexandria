@@ -10,18 +10,20 @@ const query=(q:string,suggest=false):Query=>({
   q,source:'OpenAlex title index',page:1,key:lookup(q,suggest),suggest
 })
 const copies=(count:number,title:string)=>Array<string>(count).fill(title)
+type Edition=readonly [title:string,year:number|null,open:boolean,language:string|null]
 
 // Each volume is independently sorted by normalized UTF-8 bytes, then work ID.
 // Concatenating the compressed blocks makes a wrong offset or length observable.
-function fixture(titles:string[][],complete=true){
+function fixture(titles:(string|Edition)[][],complete=true){
   const files=new Map<string,Buffer>()
   const reads:string[]=[]
   let count=0
   const volumes=titles.map((list,index)=>{
     const id=String(index+1).padStart(4,'0')
-    const rows=list.map(title=>({
-      key:Buffer.from(norm(title)),row:['W'+(100000+(++count)),title,2026,true,'en'] as const
-    })).sort((a,b)=>Buffer.compare(a.key,b.key)||a.row[0].localeCompare(b.row[0]))
+    const rows=list.map(value=>{
+      const book:Edition=typeof value==='string'?[value,2026,true,'en']:value
+      return {key:Buffer.from(norm(book[0])),row:['W'+(100000+(++count)),...book] as const}
+    }).sort((a,b)=>Buffer.compare(a.key,b.key)||a.row[0].localeCompare(b.row[0]))
     const bytes:Buffer[]=[]
     const chunks:Array<[string,string,number,number]>=[]
     let offset=0
@@ -44,13 +46,14 @@ function fixture(titles:string[][],complete=true){
     }
     return files.get(path)
   }
-  return {read,files,reads}
+  return {read,files,reads,volumeCount:volumes.length}
 }
 
 async function page(i:Query,f:ReturnType<typeof fixture>){
   const items:Work[]=[]
   const scans=new Set<string>()
   let cursors=i.cursors
+  let checked=0
   while(true){
     const before=f.reads.length
     const result=await bookIndex({...i,cursors},f.read)
@@ -60,6 +63,9 @@ async function page(i:Query,f:ReturnType<typeof fixture>){
     assert.ok(items.length<=(i.suggest?7:16),'overflowed a page across continuations')
     if(!result.scan)return {...result,items,scans:scans.size}
     assert.ok(!i.suggest,'suggestions must finish in one call')
+    assert.equal(result.progress?.total,f.volumeCount)
+    assert.ok(result.progress.checked>=checked && result.progress.checked<f.volumeCount)
+    checked=result.progress.checked
     assert.ok(!scans.has(result.scan) && scans.size<100,'scan did not progress')
     scans.add(result.scan)
     cursors={title:result.scan}
@@ -172,4 +178,88 @@ test('a missing candidate block rejects instead of returning a misleading empty 
   const f=fixture([['Atlas','Library science','Zoo']])
   f.files.delete('0001/00001.bin')
   await assert.rejects(bookIndex(query('lib'),f.read),/Missing catalog block/)
+})
+
+const filters={language:'fr',yearFrom:1990,yearTo:2000,open:true}
+const atlas:Edition=['Atlas',1990,true,'fr']
+
+test('year, language and open access apply together to suggestions and full title results',async()=>{
+  const f=fixture([[
+    ['Atlas',1989,true,'fr'],['Atlas',2001,true,'fr'],['Atlas',null,true,'fr'],
+    ['Atlas',1990,true,null],['Atlas',1990,false,'fr'],['Atlas',1990,true,'en'],atlas
+  ],[['Atlas',2000,true,'fr'],['The Atlas',1999,true,'fr']],[atlas]])
+  const preview=await page({...query('atl',true),...filters},f)
+  assert.deepEqual(preview.items.map(w=>w.year),[1990,2000])
+  assert.equal(preview.more,false)
+  assert.ok(!f.reads.some(k=>k.startsWith('0003/')))
+  const full=await page({...query('atl'),...filters},f)
+  assert.deepEqual(full.items.map(w=>w.id),['oa:W100007','oa:W100008','oa:W100010'])
+  assert.equal(full.more,false)
+  const exact=await page({...query('atl'),...filters,yearFrom:2000},f)
+  assert.deepEqual(exact.items.map(w=>w.year),[2000])
+  const none=await page({...query('atl'),...filters,language:'es'},f)
+  assert.deepEqual(none.items,[])
+  assert.deepEqual(none.warnings,[])
+  assert.ok(!none.more && !none.next)
+})
+
+test('unselected metadata does not exclude books and an active year bound requires a date',async()=>{
+  const f=fixture([[['Atlas',null,true,null],['Atlas',1985,false,null],['Atlas',2010,true,'fr']]])
+  const i=query('atlas')
+  assert.deepEqual((await page({...i,open:true},f)).items.map(w=>w.year),[undefined,2010])
+  assert.deepEqual((await page({...i,yearTo:1985},f)).items.map(w=>w.year),[1985])
+  assert.deepEqual((await page({...i,yearFrom:2010},f)).items.map(w=>w.year),[2010])
+  assert.deepEqual((await page({...i,language:'fr'},f)).items.map(w=>w.year),[2010])
+})
+
+test('filtered scans resume inside a dense prefix and confirm Next across volumes',async()=>{
+  // Repeated titles force a scan past the 31-read budget in just one volume.
+  const offsets=[0,1023,1024,2048,7100,18000,31000,32767,32768,35000,37000,38000,39000,40000,40959,40960]
+  const dense:(string|Edition)[]=copies(40961,'Atlas')
+  for(const n of offsets)dense[n]=atlas
+  const f=fixture([dense,['Atlas',atlas,'Atlas',atlas]])
+  const i={...query('atlas'),...filters}
+  const preview=await page({...i,suggest:true,language:'es'},f)
+  assert.deepEqual(preview.items,[])
+  assert.deepEqual(preview.warnings,[])
+  const first=await page(i,f)
+  assert.ok(first.scans>0)
+  assert.deepEqual(first.items.map(w=>w.id),offsets.map(n=>'oa:W'+(100001+n)))
+  assert.ok(first.more && first.next?.title)
+  const second=await page({...i,page:2,cursors:first.next},f)
+  assert.deepEqual(second.items.map(w=>w.id),['oa:W140963','oa:W140965'])
+  assert.ok(!second.more && !second.next)
+
+  // Even when the unfiltered prefix has more editions, the filtered page can be final.
+  const only=await page(i,fixture([dense,['Atlas','Atlas']]))
+  assert.equal(only.items.length,16)
+  assert.ok(!only.more && !only.next)
+})
+
+test('a change in any title filter invalidates both scan and next-page cursors',async()=>{
+  const f=fixture([...Array.from({length:17},()=>['Atlas']),Array<Edition>(17).fill(atlas)])
+  const i={...query('atl'),...filters}
+  const partial=await bookIndex(i,f.read)
+  assert.ok(partial?.scan)
+  const first=await page(i,f)
+  assert.ok(first.next?.title)
+  await assert.rejects(bookIndex({...query('atl'),page:2,cursors:first.next},f.read))
+  for(const change of [{language:'en'},{yearFrom:1989},{yearTo:2001},{open:false}]){
+    await assert.rejects(bookIndex({...i,...change,cursors:{title:partial.scan}},f.read))
+    await assert.rejects(bookIndex({...i,...change,page:2,cursors:first.next},f.read))
+  }
+})
+
+test('private searches reject missing prefixes, reversed years and unavailable metadata filters',async()=>{
+  const f=fixture([['Atlas']])
+  for(const i of [
+    {...query(''),open:true},{...query('?!'),language:'en'},{...query('atl'),yearFrom:2026,yearTo:2025},
+    {...query('atl'),pdf:true},{...query('atl'),author:'Lee'},{...query('atl'),publisher:'Press'},
+    {...query('atl'),subject:'Geography'},{...query('atl'),language:'French'}
+  ]){
+    const result=await page(i,f)
+    assert.ok(result.warnings.length)
+    assert.deepEqual(result.items,[])
+    assert.ok(!result.more && !result.next)
+  }
 })
