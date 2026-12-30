@@ -19,6 +19,7 @@ function pages(middlewares:Connect.Server,assetDir:string){
 }
 export default defineConfig({
   appType:'mpa',
+  build:{target:['es2022','safari16']},
   plugins:[react(),{
     name:'library-pages',
     configureServer({middlewares,config}){pages(middlewares,config.publicDir)},

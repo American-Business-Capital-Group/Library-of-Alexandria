@@ -2,6 +2,10 @@
 
 This macOS 13+ desktop preview opens the hosted library in a native WebKit window. It uses the same account and bookshelf as the website. An internet connection is required. The app keeps its own WebKit session, separate from Safari. External HTTPS source links open in the default browser.
 
+In version 1.0.3, choose **Download PDF** in the reader to save a hosted edition with your current sign-in. Choose a new filename in the save panel. **Open PDF** still opens the original for reading. BibTeX exports use a separate `.bib` filename.
+
+WebKit handles these downloads inside the app. The download policy accepts only library citation blobs and complete HTTP 200 PDF responses at the requested library edition URL. It rejects redirects, partial responses and sign-in pages. If a suggested PDF name contains unsafe characters, the app uses a short identifier from the edition hash.
+
 The release supports Apple silicon and Intel Macs. It has an ad hoc code signature for testing and has no Developer ID signature or Apple notarization. If macOS blocks the preview, use [the web app](https://libraryofalexandria.si/library). Public distribution should use Developer ID signing and notarization.
 
 ## Build and verify

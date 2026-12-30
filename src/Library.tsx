@@ -11,6 +11,7 @@ import {api,ShelfConflict} from './api'
 import { catalogSearch } from './discovery'
 import type { Entry, Kind, Results, SearchInput, Work } from './types'
 import {ReaderEntry} from './Reader'
+import {ConfirmAction} from './ConfirmAction'
 import {searchShelf} from './shelf'
 import {lookup, suggestedIdentifier} from './query'
 import {languageNames as languages} from './languages'
@@ -176,6 +177,7 @@ function Details({ member, work, entry, save, remove, ask, close }: Pick<Props, 
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState('')
   const [manualCopy, setManualCopy] = useState(false)
+  const [pending, setPending] = useState<'remove' | 'review' | 'discard' | 'ask'>()
   const dirty = notes !== (base?.notes ?? '') || status !== (base?.status ?? 'Want to read')
   const conflict = base?.revision !== entry?.revision
   const identifiers = Array.from(new Set(work.identifiers)).filter(n => n !== work.doi && n !== work.isbn)
@@ -192,12 +194,17 @@ function Details({ member, work, entry, save, remove, ask, close }: Pick<Props, 
     el.showModal()
     return () => el.close()
   }, [])
-  function leave(next = close) {
-    if (!saving && (!dirty || window.confirm('Discard unsaved changes?'))) next()
+  function leave(next: 'discard' | 'ask' = 'discard') {
+    if (saving || pending) return
+    if (dirty) setPending(next)
+    else finish(next)
+  }
+  function finish(next: 'discard' | 'ask') {
+    close()
+    if (next === 'ask') ask(work)
   }
   function review(keepDraft: boolean) {
     if (!keepDraft) {
-      if (dirty && !window.confirm('Discard your draft and use the latest bookshelf version?')) return
       setNotes(entry?.notes ?? '')
       setStatus(entry?.status ?? 'Want to read')
     }
@@ -206,7 +213,6 @@ function Details({ member, work, entry, save, remove, ask, close }: Pick<Props, 
   }
   async function update(deleting = false) {
     if (saving || conflict) return
-    if (deleting && !window.confirm('Remove this work and its notes from your bookshelf?')) return
     setSaving(true)
     setNotice('')
     try {
@@ -258,7 +264,7 @@ function Details({ member, work, entry, save, remove, ask, close }: Pick<Props, 
       <div className="la-controls la-cite">
         <button className="la-link" onClick={copy}><Clipboard />Copy citation</button>
         <button className="la-link" onClick={() => exportBibTeX([work])}><Download />BibTeX</button>
-        <button className="la-link" onClick={() => leave(() => { close(); ask(work) })}><MessageSquareText />Ask local AI</button>
+        <button className="la-link" onClick={() => leave('ask')}><MessageSquareText />Ask local AI</button>
       </div>
       {manualCopy && <textarea aria-label="Citation" readOnly onFocus={e => e.target.select()} value={citation(work)} />}
       <div className="la-note">
@@ -279,7 +285,7 @@ function Details({ member, work, entry, save, remove, ask, close }: Pick<Props, 
           </label>}
           {dirty && <span>{entry ? 'Your draft is still above. You can combine the notes before saving.' : 'You can keep editing your draft and add this work again.'}</span>}
           <div className="la-controls">
-            <button className="la-btn" onClick={() => review(false)}>{entry ? 'Use saved version' : 'Accept removal'}</button>
+            <button className="la-btn" onClick={() => dirty ? setPending('review') : review(false)}>{entry ? 'Use saved version' : 'Accept removal'}</button>
             {dirty && <button className="la-link" onClick={() => review(true)}>Keep editing my draft</button>}
           </div>
         </div>}
@@ -288,7 +294,7 @@ function Details({ member, work, entry, save, remove, ask, close }: Pick<Props, 
             {saving ? <LoaderCircle className="la-spin" /> : entry && !dirty ? <Check /> : <Bookmark />}
             {entry ? dirty ? 'Save changes' : 'Saved' : 'Save to bookshelf'}
           </button>
-          {entry && <button className="la-link" onClick={() => update(true)} disabled={saving || conflict}><Trash2 />Remove</button>}
+          {entry && <button className="la-link" onClick={() => setPending('remove')} disabled={saving || conflict}><Trash2 />Remove</button>}
           {notice && <span role="status">{notice}</span>}
         </div>
       </div>
@@ -296,6 +302,18 @@ function Details({ member, work, entry, save, remove, ask, close }: Pick<Props, 
       <dl>{properties.map(([label, value]) =>
         <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
     </div>
+    {pending && <ConfirmAction
+      question={pending === 'remove' ? 'Remove this work and its notes from your bookshelf?'
+        : pending === 'review' ? entry ? 'Discard your draft and use the latest bookshelf version?' : 'Discard your draft and accept the removal?'
+        : 'Discard unsaved changes?'}
+      action={pending === 'remove' ? 'Remove work' : 'Discard changes'}
+      cancel={() => setPending(undefined)}
+      accept={() => {
+        setPending(undefined)
+        if (pending === 'remove') void update(true)
+        else if (pending === 'review') review(false)
+        else finish(pending)
+      }} />}
   </dialog>
 }
 

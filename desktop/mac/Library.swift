@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import WebKit
 
 @main @MainActor
@@ -101,8 +102,11 @@ final class LibraryApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url else { return decisionHandler(.cancel) }
-        if action.shouldPerformDownload && url.absoluteString.hasPrefix("blob:https://libraryofalexandria.si/") {
-            return decisionHandler(.download)
+        switch Destination.downloadPolicy(request: action.request, requested: action.shouldPerformDownload,
+                                          source: action.sourceFrame.request.url, mainFrame: action.sourceFrame.isMainFrame) {
+        case .download: return decisionHandler(.download)
+        case .cancel: return decisionHandler(.cancel)
+        case .navigate: break
         }
         if Destination.isLibrary(url) {
             if action.targetFrame == nil {
@@ -122,13 +126,43 @@ final class LibraryApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
         download.delegate = self
     }
 
+    func download(_ download: WKDownload, willPerformHTTPRedirection response: HTTPURLResponse,
+                  newRequest request: URLRequest, decisionHandler: @escaping (WKDownload.RedirectPolicy) -> Void) {
+        decisionHandler(.cancel)
+    }
+
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
                   suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = "Library-of-Alexandria-citations.bib"
-        panel.beginSheetModal(for: window) { result in
-            completionHandler(result == .OK ? panel.url : nil)
+        guard let name = Destination.downloadName(for: download.originalRequest, response: response,
+                                                  suggested: suggestedFilename) else {
+            completionHandler(nil)
+            downloadFailed()
+            return
         }
+        let panel = NSSavePanel()
+        let ext = (name as NSString).pathExtension
+        if let type = UTType(filenameExtension: ext) { panel.allowedContentTypes = [type] }
+        panel.nameFieldStringValue = name
+        panel.beginSheetModal(for: window) { result in
+            guard result == .OK, let file = panel.url, file.isFileURL else { return completionHandler(nil) }
+            guard file.pathExtension.lowercased() == ext, !FileManager.default.fileExists(atPath: file.path) else {
+                completionHandler(nil)
+                self.downloadFailed("Choose an unused filename ending in ." + ext + " and try again.")
+                return
+            }
+            completionHandler(file)
+        }
+    }
+
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        if (error as? URLError)?.code != .cancelled { downloadFailed() }
+    }
+
+    private func downloadFailed(_ hint: String = "Check your connection and sign in again if necessary.") {
+        let alert = NSAlert()
+        alert.messageText = "Couldn’t save the download."
+        alert.informativeText = hint
+        alert.beginSheetModal(for: window)
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

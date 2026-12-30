@@ -3,7 +3,9 @@ import {BookOpen, Bookmark, ChevronLeft, ChevronRight, Download, ExternalLink, F
   LoaderCircle, Minus, Plus, Search, X} from 'lucide-react'
 import type {PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask} from 'pdfjs-dist'
 import license from 'pdfjs-dist/LICENSE?raw'
+import coreLicense from 'core-js/LICENSE?raw'
 import type {Work} from './types'
+import {ConfirmAction} from './ConfirmAction'
 import {positionKey, restore, start, pageText, findPage, literal, type Position} from './reading'
 
 type Edition={title:string;copy:NonNullable<Work['copy']>}
@@ -125,6 +127,7 @@ function Reader({title,copy,url,position,remember,persistent,close}:Edition & {
   const [term,setTerm]=useState('')
   const [message,setMessage]=useState('')
   const [scanning,setScanning]=useState(false)
+  const [clearing,setClearing]=useState(false)
   const {page,bookmarks}=position
   const latest=useRef(position)
   useEffect(()=>{latest.current=position},[position])
@@ -261,13 +264,15 @@ function Reader({title,copy,url,position,remember,persistent,close}:Edition & {
     <footer>
       <span aria-live="polite">Page {page} of {copy.pages}</span>
       <span>{persistent?'Progress saved on this device':'Progress lasts until you close details'}</span>
-      {(page>1 || bookmarks.length>0) && <button onClick={()=>{
-        if(confirm('Clear this book’s last page and bookmarks on this device?')){stop();remember(start(),true)}
-      }}>Clear progress</button>}
+      {(page>1 || bookmarks.length>0) && <button onClick={()=>{stop();setClearing(true)}}>Clear progress</button>}
       <details><summary>Credits</summary><div>
         <p>{copy.credit} · Unmodified edition · <a href={copy.licenseUrl} target="_blank" rel="noreferrer">{copy.license}</a></p>
         <details><summary>PDF.js · Apache License 2.0</summary><pre>{license}</pre></details>
+        <details><summary>core-js · MIT License</summary><pre>{coreLicense}</pre></details>
       </div></details>
     </footer>
+    {clearing && <ConfirmAction question="Clear this book’s last page and bookmarks on this device?"
+      action="Clear progress" cancel={()=>setClearing(false)}
+      accept={()=>{setClearing(false);remember(start(),true)}} />}
   </dialog>
 }

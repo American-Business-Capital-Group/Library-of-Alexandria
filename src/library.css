@@ -337,6 +337,9 @@
   overscroll-behavior: contain;
 }
 .la-dialog::backdrop { background: #07153473; backdrop-filter: blur(4px); }
+.la-dialog.la-confirm { width: min(400px, calc(100vw - 32px)); }
+.la-confirm > div { padding: 22px; line-height: 1.6; font-size: 16px; }
+.la-confirm .la-controls { margin-top: 20px; justify-content: flex-end; }
 .la-detail { padding: 18px 26px 26px; overflow-wrap: anywhere; }
 .la-detail-top { color: var(--la-deep); font-weight: 580; font-size: 12px; text-transform: uppercase; letter-spacing: .09em; }
 .la-detail-head { display: flex; gap: 24px; align-items: flex-start; margin: 12px 0 20px; }

@@ -18,6 +18,8 @@ Both preview packages use the hosted service and need internet access. They incl
 
 The release archives in `public/downloads/` are the only ZIP files bundled into the Worker. To rebuild, use a fresh scratch copy without the prebuilt archive for that platform. Verify package integrity before distributing a new release.
 
+Mac preview 1.0.3 adds a save panel for **Download PDF**. **Open PDF** still opens the document for reading. Both desktop previews and the website now handle confirmation inside the library. Choose **Cancel** or press Escape to keep a draft, a saved work or your reading progress.
+
 ## Start on your computer
 
 Use Node 22.16 or later with npm. The local edition runs on the loopback interface. Its accounts and shelves are separate from the hosted service.
@@ -29,6 +31,8 @@ npm start
 ```
 
 Open [the local app](http://127.0.0.1:4173) and create an account. Every registration creates a basic user. For development, use `npm run dev`. Run `npm test` for catalog and account checks. The local edition uses SQLite and keeps its key, database and optional bootstrap profile in `.private/`. Keep a protected backup of that directory. Losing the key makes the records unreadable.
+
+For the optional offline reader test, build first, install `playwright-core` with `npm install --no-save --package-lock=false playwright-core` and run `CHROME_BIN="/path/to/chrome" node scripts/test-reader.mjs`. It loads a synthetic book and shelf in isolated browser contexts at two widths with selected newer JavaScript APIs disabled. It never signs in to the live library.
 
 To provision one local administrator, **before opening registration** pipe one JSON line from a trusted secret manager into `node --import tsx scripts/owner.ts` on standard input. Supply strings named `firstName`, `lastName`, `phone`, `city`, `state`, `country`, `email` and `password` (12–128 characters). Restart the app. Never put real credentials in source code, command arguments or issues. A profile is reserved at startup. Registering the same email cannot elevate an account. Change the password from My account after provisioning.
 
@@ -133,4 +137,4 @@ For hosted builds see [the Worker instructions](extras/site/README.md). The opti
 
 The source code is available under the [MIT License](LICENSE). American Business Capital Group, Inc. retains its name, badge and brand rights. Replace branding when distributing an independent service. Fonts, model weights, linked publications and datasets retain their own licenses. The app includes no full-text archive, production records, administrator credentials or model weights.
 
-The Library of Alexandria v1.11 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved
+The Library of Alexandria v1.12 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved

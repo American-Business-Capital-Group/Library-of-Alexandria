@@ -35,7 +35,7 @@ async function clientAssets() {
   }
   const result = await vite({
     root, configFile: false, plugins: [react()], envDir: false,
-    build: { write: false, copyPublicDir: false, sourcemap: false },
+    build: { target: ['es2022','safari16'], write: false, copyPublicDir: false, sourcemap: false },
   })
   for (const output of result.output) {
     add(output.fileName, output.type === 'chunk' ? output.code : output.source)

@@ -1,3 +1,4 @@
+import {requestSignal} from './requestSignal.js'
 /** All model traffic goes directly from the user’s browser to their computer. */
 export const MODEL = {
   name: 'qwen3:8b',
@@ -39,7 +40,7 @@ export type Excerpt = { title: string; text: string }
 async function request(engine: Engine, path: 'tags' | 'chat', signal?: AbortSignal, body?: unknown) {
   const timeout = AbortSignal.timeout(path === 'tags' ? 5000 : 300000)
   return fetch('http://127.0.0.1:' + ports[engine] + '/api/' + path, {
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    signal: requestSignal(signal,timeout),
     method: body ? 'POST' : 'GET',
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
     body: body ? JSON.stringify(body) : undefined,

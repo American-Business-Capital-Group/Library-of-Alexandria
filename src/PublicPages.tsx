@@ -9,7 +9,7 @@ const abcg='https://abc-angels.com'
 export const route=()=>window.location.pathname.replace(/\/+$/,'')||'/'
 const links=[['/','Home'],['/about','About'],['/download','Download']]
 export function Footer(){
- return <footer><span>{title} v1.11</span> · Artificial Intelligence Designed Exclusively by the <a href={abcg} target="_blank" rel="noreferrer">American Business Capital Group, Inc.</a> © 2026 All Rights Reserved</footer>
+ return <footer><span>{title} v1.12</span> · Artificial Intelligence Designed Exclusively by the <a href={abcg} target="_blank" rel="noreferrer">American Business Capital Group, Inc.</a> © 2026 All Rights Reserved</footer>
 }
 
 function Header({path}:{path:string}){
@@ -119,7 +119,7 @@ function Downloads(){
     <div><PlatformIcon mac={platform.key==='Mac'}/><h2>{platform.label}</h2></div>
     <p>{platform.systems}</p>
     <a className="primary" href={'/downloads/The-Library-of-Alexandria-'+platform.key+'.zip'} download><Download/> Download for {platform.label}</a>
-    <small>Preview 1.02 · ZIP · {platform.key==='Mac'?'639 KB':'161 KB'}</small>
+    <small>Preview {platform.key==='Mac'?'1.0.3 · ZIP · 657 KB':'1.02 · ZIP · 161 KB'}</small>
     <p>{platform.setup}</p>
     <small>{platform.note}</small>
    </section>

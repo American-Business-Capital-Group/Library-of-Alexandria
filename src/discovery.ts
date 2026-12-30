@@ -1,5 +1,6 @@
 import type { SearchInput, Results, Work } from './types.js'
 import { api } from './api.js'
+import {requestSignal} from './requestSignal.js'
 import { matchesLive, openAlexClient } from './openalex.js'
 import { lookup, rank, row, type Query } from './query.js'
 
@@ -20,7 +21,7 @@ export async function catalogSearch(input:SearchInput, signal:AbortSignal) {
       signal.throwIfAborted()
       try{
         const timeout=AbortSignal.timeout(input.suggest?1000:2500)
-        const copies=await api<Array<Work['copy']|null>>('matchBooks',requests.map(r=>r.key),AbortSignal.any([signal,timeout]))
+        const copies=await api<Array<Work['copy']|null>>('matchBooks',requests.map(r=>r.key),requestSignal(signal,timeout))
         if(copies.length===requests.length)requests.forEach(({index},i)=>{
           const copy=copies[i]
           if(copy)resolved.items[index]={...resolved.items[index],copy}
@@ -45,7 +46,7 @@ export async function resolveSources(input:SearchInput, result:Results, signal:A
     if(url.origin!=='https://api.openalex.org') throw Error('Unknown catalog')
     url.search=new URLSearchParams(params).toString()
     const timeout=AbortSignal.timeout(input.suggest?2600:9500)
-    const response=await fetch(url,{signal:AbortSignal.any([timeout,signal]),credentials:'omit',
+    const response=await fetch(url,{signal:requestSignal(signal,timeout),credentials:'omit',
       referrerPolicy:'no-referrer',redirect:'error',cache:'no-store',headers:{Accept:'application/json'}})
     if(!response.ok) throw Error(String(response.status))
     return row(await response.json())

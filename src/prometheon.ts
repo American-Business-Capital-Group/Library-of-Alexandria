@@ -1,5 +1,6 @@
 // No hosted AI, automatic downloads, or background connections.
 import type {Excerpt} from './model'
+import {requestSignal} from './requestSignal.js'
 export type Family = 'proof' | 'core'
 export const proofCard = 'https://huggingface.co/Prometheon-SI/prometheon-proof-001'
 const releases = {
@@ -23,7 +24,7 @@ async function call(family:Family, signal?:AbortSignal, payload?:object) {
   const url='http://127.0.0.1:'+releases[family].port+'/api/'+(payload?'generate':'tags')
   const response=await fetch(url,{
     method:payload?'POST':'GET', credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',
-    signal:signal?AbortSignal.any([signal,timeout]):timeout,cache:'no-store',
+    signal:requestSignal(signal,timeout),cache:'no-store',
     headers:payload?{'Content-Type':'application/json'}:undefined,
     body:payload?JSON.stringify(payload):undefined,
   }).catch(()=>{
