@@ -80,7 +80,8 @@ function App(){
    if(shelfBusy.current)throw new Error('Another bookshelf change is in progress. Try again in a moment.')
    shelfBusy.current=true
    const apply=(entries:Entry[])=>setDesk(d=>d?.user===user?{...d,entries}:d)
-   const data=action==='save'?entry:{id:entry.work.id,revision:entry.revision}
+   // The server restores directory credits on read, including very long lists.
+   const data=action==='save'?{...entry,work:{...entry.work,contributors:undefined}}:{id:entry.work.id,revision:entry.revision}
    try{
      const {entries}=await api<{entries:Entry[]}>(action,{...data,member:user.email})
      apply(entries)

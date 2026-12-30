@@ -117,6 +117,10 @@ The local indexer refuses to overwrite an existing database. Use a new filename 
 
 To check the directory language index, download the matching [DOAB metadata CSV](https://doabooks.org/en/librarians/doab-metadata) and run `python3 -B scripts/doab-languages.py DOAB.csv .private/doab.jsonl`. It verifies exact handles, titles and available DOIs. Review differences before using `--write` to update the server index and rebuilding. Run `python3 -B scripts/test-doab-languages.py` to check the importer offline.
 
+The same CSV supplies 116,096 additional author and editor credits across 48,386 directory records. In the Directory of Open Access Books, search for `Irene Baug` or pair `Crown` with `Baug` in the **Author or editor** filter. The book details and BibTeX export list all three editors. The bookshelf loads the extra credits when you open it, including for previously saved directory records. This leaves notes and saved revisions intact. Search the title and contributor in separate fields when combining them.
+
+Check the contributor index with `python3 -B scripts/doab-contributors.py DOAB.csv .private/doab.jsonl --kbart DOAB_KBART_books.tsv` and run `python3 -B scripts/test-doab-contributors.py` for the offline tests. The check rejects mismatched editions and primary credits. Review the source data before regenerating with `--write` and rebuilding both indexes. Credit quality depends on the directory export. A duplicate name and a standalone DOI were excluded from the supplemental records.
+
 ## Verify the hosted collection
 
 Run `node scripts/audit-editions.mjs https://your-library.example` with a member's credentials supplied as one JSON object on standard input. Use a trusted secret manager to pipe the `email` and `password` fields. Keep credentials out of the command line, shell history and repository.
@@ -137,4 +141,4 @@ For hosted builds see [the Worker instructions](extras/site/README.md). The opti
 
 The source code is available under the [MIT License](LICENSE). American Business Capital Group, Inc. retains its name, badge and brand rights. Replace branding when distributing an independent service. Fonts, model weights, linked publications and datasets retain their own licenses. The app includes no full-text archive, production records, administrator credentials or model weights.
 
-The Library of Alexandria v1.12 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved
+The Library of Alexandria v1.13 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved

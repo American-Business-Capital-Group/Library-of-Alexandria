@@ -1,4 +1,5 @@
 import type { SearchInput, Work } from './types.js'
+import {contributorNames} from './credits.js'
 import {findIsbn, isbnRE, normalizeIsbn} from './isbn.js'
 import {languages, shortCodes} from './languages.js'
 const OL = 'Open Library'
@@ -95,7 +96,7 @@ function matches(w:Work,i:Query) {
     (!i.language || w.language===i.language || !!w.otherLanguages?.includes(i.language)) &&
     (!i.open || w.open) && (!i.pdf || !!w.pdf) &&
     (!i.yearFrom || (w.year??0)>=i.yearFrom) && (!i.yearTo || (w.year??Infinity)<=i.yearTo) &&
-    contributorMatch(w.authors,i.author) && has(w.publisher||'',i.publisher) && has([w.title,...w.subjects].join(' '),i.subject)
+    (!i.author || contributorMatch(contributorNames(w),i.author)) && has(w.publisher||'',i.publisher) && has([w.title,...w.subjects].join(' '),i.subject)
 }
 function localMatch(w:Work,q:Query) {
   const term = norm(q.key.value)
@@ -114,7 +115,7 @@ function localMatch(w:Work,q:Query) {
     const expected=canonical(prefix+q.key.value)
     return [w.id,...w.identifiers||[]].some(id=>q.suggest ? canonical(id).startsWith(expected) : canonical(id)===expected)
   }
-  const text=norm([w.title,...w.authors,w.publisher,...w.subjects,ids].join(' '))
+  const text=norm([w.title,...contributorNames(w),w.publisher,...w.subjects,ids].join(' '))
   return term.split(' ').every(token=>text.includes(token))
 }
 

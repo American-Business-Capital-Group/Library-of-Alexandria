@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import {api,ShelfConflict} from './api'
 import { catalogSearch } from './discovery'
+import { bibTeX, byline, citation, credits, nameList } from './credits'
 import type { Entry, Kind, Results, SearchInput, Work } from './types'
 import {ReaderEntry} from './Reader'
 import {ConfirmAction} from './ConfirmAction'
@@ -51,33 +52,17 @@ const sources: Record<string, Kind[]> = {
 }
 const statuses: Entry['status'][] = ['Want to read', 'Reading', 'Finished']
 const labels: Record<keyof Filters, string> = {
-  author: 'Author', subject: 'Subject', publisher: 'Publisher', language: 'Language',
+  author: 'Author or editor', subject: 'Subject', publisher: 'Publisher', language: 'Language',
   yearFrom: 'From', yearTo: 'To', source: 'Source', status: 'Status',
   open: 'Open access', pdf: 'PDF available',
 }
 const languageName = (code: string) => Object.hasOwn(languages,code) ? languages[code] : code
-const byline = (work: Work) => [work.authors.length > 3 ? work.authors[0] + ' et al.' : work.authors.join(', '), work.year].filter(Boolean).join(' · ')
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'Request failed. Try again.'
 const external = (url?: string) => url && /^https?:\/\//i.test(url) ? url : undefined
 const initialEntry = (work: Work): Entry => ({ work, notes: '', status: 'Want to read', savedAt: new Date().toISOString() })
 
-function citation(w: Work) {
-  return [w.authors.join(', '), w.year && '(' + w.year + ')', w.title, w.publisher, w.doi ? 'https://doi.org/' + w.doi : w.url]
-    .filter(Boolean).join('. ')
-}
-
 function exportBibTeX(works: Work[]) {
-  const escape = (s: string) => s.replace(/\\/g, ' ').replace(/([#$%&_{}])/g, '\\$1').replace(/\s+/g, ' ')
-  const text = works.map((w, index) => {
-    const paper = w.kind === 'paper'
-    const fields = {
-      title: w.title, author: w.authors.join(' and '), year: w.year, publisher: w.publisher,
-      isbn: w.isbn, doi: w.doi, url: external(w.url),
-    }
-    const contents = Object.entries(fields).filter(([,v]) => v)
-      .map(([name, value]) => '  ' + name + ' = {' + escape(String(value)) + '}').join(',\n')
-    return '@' + (paper ? 'article' : 'book') + '{' + (w.id.replace(/[^a-z0-9]/gi, '').slice(0,45) || 'work') + '_' + (index+1) + ',\n' + contents + '\n}'
-  }).join('\n\n')
+  const text = bibTeX(works)
   const anchor = document.createElement('a')
   anchor.href = URL.createObjectURL(new Blob([text], { type: 'application/x-bibtex;charset=utf-8' }))
   anchor.download = 'Library-of-Alexandria-citations.bib'
@@ -128,7 +113,7 @@ function FiltersPanel({ value, kind, shelf, apply, close, formRef }: {
     <div className="la-fields">
       {(['author', 'subject', 'publisher'] as const).map(key =>
         <label key={key}>{labels[key]}
-          <input name={key} maxLength={80} defaultValue={value[key]} placeholder={'Any ' + key} />
+          <input name={key} maxLength={80} defaultValue={value[key]} placeholder={'Any ' + labels[key].toLowerCase()} />
         </label>)}
       <label>Source
         <select name="source" defaultValue={value.source}>
@@ -166,6 +151,16 @@ function FiltersPanel({ value, kind, shelf, apply, close, formRef }: {
   </form>
 }
 
+function ContributorList({role, names}: {role: 'Author' | 'Editor', names: string[]}) {
+  if (!names.length) return null
+  const label = names.length === 1 ? role : role + 's'
+  if (names.length > 8) return <details>
+    <summary>{names.length} {label.toLowerCase()}</summary>
+    <p>{nameList(names)}</p>
+  </details>
+  return <p><strong>{label}</strong> {nameList(names)}</p>
+}
+
 function Details({ member, work, entry, save, remove, ask, close }: Pick<Props, 'member' | 'save' | 'remove' | 'ask'> & {
   work: Work, entry?: Entry, close: () => void
 }) {
@@ -180,6 +175,7 @@ function Details({ member, work, entry, save, remove, ask, close }: Pick<Props, 
   const [pending, setPending] = useState<'remove' | 'review' | 'discard' | 'ask'>()
   const dirty = notes !== (base?.notes ?? '') || status !== (base?.status ?? 'Want to read')
   const conflict = base?.revision !== entry?.revision
+  const {authors, editors} = credits(work)
   const identifiers = Array.from(new Set(work.identifiers)).filter(n => n !== work.doi && n !== work.isbn)
   const properties = [
     ['Publisher', work.publisher], ['Year', work.year],
@@ -250,7 +246,10 @@ function Details({ member, work, entry, save, remove, ask, close }: Pick<Props, 
         <Cover work={work} />
         <div>
           <h2 id="la-work-title">{work.title}</h2>
-          {work.authors.length > 0 && <p>{work.authors.join(', ')}</p>}
+          {work.contributors || editors.length ? <>
+            <ContributorList role="Author" names={authors} />
+            <ContributorList role="Editor" names={editors} />
+          </> : authors.length > 0 && <p>{authors.join(', ')}</p>}
           <div className="la-controls">
             {work.copy && <ReaderEntry member={member} title={work.title} copy={work.copy} />}
             {external(work.url) && <a className="la-btn la-primary" href={external(work.url)} target="_blank" rel="noopener noreferrer">{!work.copy && !work.url.startsWith('https://openalex.org/') && (work.open || work.source==='PubMed Central') ? 'Read online' : 'View source'} <ExternalLink /></a>}

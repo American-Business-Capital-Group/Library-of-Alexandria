@@ -3,6 +3,7 @@ import {bookDatabase} from './catalog-db.js'
 import {chapterOnly} from './doab-chapters.js'
 import {doab} from './doab.js'
 import {doabLanguages,languageHandles} from './doab-languages.js'
+import {contributorHandles,directoryContributors} from './doab-contributors.js'
 import {findIsbn,isbnRE,isbnTerms} from '../src/isbn.js'
 import {norm,httpsUrl, type Query, type Page} from './catalog.js'
 
@@ -14,9 +15,37 @@ export async function indexedDoab(i:Query,localOnly=false):Promise<Page> {
   const run=await bookDatabase()
   if(!run) return localOnly?{items:[],more:false}:doab(i)
   const where:string[]=[], parameters:(string|number)[]=[], terms:string[]=[]
-  const term=(s:string,field='')=>{
-    for(const part of norm(s).split(' ').filter(Boolean)){
-      terms.push((field?field+':':'')+'"'+part+'"*')
+  let join=''
+  const joined:(string|number)[]=[]
+  const relevance=!i.sort || i.sort==='relevance'
+  const term=(s:string,field='',includeContributors=false)=>{
+    const words=norm(s).split(' ').filter(Boolean).map(part=>(field?field+':':'')+'"'+part+'"*')
+    if(!words.length)return
+    const handles=includeContributors?contributorHandles(s):[]
+    if(!handles.length){terms.push(...words);return}
+    // SQLite cannot OR an FTS MATCH with an arbitrary expression. Union the
+    // row IDs first so every facet, COUNT, OFFSET and LIMIT sees the same set.
+    // For small sets, use FTS to avoid a directory scan, but still check
+    // exact IDs (a tokenized handle can include other dotted editions).
+    const ids=['handle IN (SELECT value FROM json_each(?))']
+    const bindings=[words.join(' AND '),JSON.stringify(handles)]
+    if(handles.length<=128){
+      ids.push('doab_books MATCH ?')
+      bindings.push('handle:('+handles.map(id=>'"'+id+'"').join(' OR ')+')')
+    }
+    const primary=' FROM doab_books WHERE doab_books MATCH ?'
+    const extra=' FROM doab_books WHERE '+ids.join(' AND ')
+    if(!field && relevance){
+      // Preserve normal relevance for titles and primary credits. A work
+      // matching both paths appears once with its original (negative) score.
+      join=' JOIN (SELECT id,min(score) AS best FROM (SELECT rowid AS id,rank AS score'+primary+
+        ' UNION ALL SELECT rowid,0.0'+extra+') GROUP BY id) matches ON matches.id=doab_books.rowid'
+      joined.push(...bindings)
+    }else{
+      // Filter the grouped identifiers first. Filtering the joined FTS row
+      // instead can re-scan every ranked result for each author match.
+      where.push((join?'matches.id':'rowid')+' IN (SELECT rowid'+primary+' UNION ALL SELECT rowid'+extra+')')
+      parameters.push(...bindings)
     }
   }
   if(i.key.type==='isbn') {
@@ -42,10 +71,10 @@ export async function indexedDoab(i:Query,localOnly=false):Promise<Page> {
   }else if(i.key.type==='doab') {
     term(i.key.value,'handle')
     where.push(i.suggest?'handle LIKE ?':'handle=?'); parameters.push(i.key.value+(i.suggest?'%':''))
-  }else if(i.key.type==='text')term(i.q)
+  }else if(i.key.type==='text')term(i.q,'',true)
   else return {items:[],more:false,total:0}
-  if(i.q && !terms.length) return {items:[],more:false,total:0}
-  if(i.author) term(i.author,'credit')
+  if(i.q && !terms.length && !join && !where.length) return {items:[],more:false,total:0}
+  if(i.author) term(i.author,'credit',true)
   if(i.subject) term(i.subject,'title')
   if(i.publisher) term(i.publisher,'publisher')
   if(terms.length){where.push('doab_books MATCH ?'); parameters.push(terms.join(' AND '))}
@@ -59,11 +88,12 @@ export async function indexedDoab(i:Query,localOnly=false):Promise<Page> {
   }
   if(i.pdf)where.push("pdf<>''")
   if(i.open || i.pdf){where.push('handle NOT IN (SELECT value FROM json_each(?))'); parameters.push(chapterIds)}
-  const clause=' FROM doab_books'+(where.length?' WHERE '+where.join(' AND '):'')
+  const clause=' FROM doab_books'+join+(where.length?' WHERE '+where.join(' AND '):'')
+  parameters.unshift(...joined)
   const size=i.suggest?7:i.source?20:8, start=(i.page-1)*size
   const sort=i.sort==='title'?'title COLLATE NOCASE,rowid':i.sort==='newest'?'yr DESC,rowid':
-    i.sort==='oldest'?'yr ASC NULLS LAST,rowid':terms.length?'rank,rowid':'rowid'
-  const results=await run('SELECT *'+clause+' ORDER BY '+sort+' LIMIT ? OFFSET ?',...parameters,size+1,start)
+    i.sort==='oldest'?'yr ASC NULLS LAST,rowid':join?'best,rowid':terms.length?'rank,rowid':'rowid'
+  const results=await run('SELECT doab_books.*'+clause+' ORDER BY '+sort+' LIMIT ? OFFSET ?',...parameters,size+1,start)
   const items:Work[]=results.slice(0,size).map(r=>{
     const handle=String(r.handle)
     const open=!chapterOnly.has(handle)
@@ -71,14 +101,15 @@ export async function indexedDoab(i:Query,localOnly=false):Promise<Page> {
     const isbn=i.key.type==='isbn'?findIsbn(codes,i.key.value,i.suggest):codes.find(x=>isbnRE.test(x))
     return {id:'doab:'+handle,title:String(r.title),source,kind:'nonfiction',open,...doabLanguages(handle),
       url:'https://directory.doabooks.org/handle/20.500.12854/'+handle,
-      authors:r.credit?[String(r.credit)]:[],subjects:[],pdf:open?httpsUrl(r.pdf):undefined,
+      authors:r.credit?[String(r.credit)]:[],...directoryContributors(handle,String(r.credit||'')),
+      subjects:[],pdf:open?httpsUrl(r.pdf):undefined,
       doi:r.doi?String(r.doi):undefined,isbn,publisher:r.publisher?String(r.publisher):undefined,
       year:Number(r.yr)||undefined,identifiers:['DOAB:'+handle,...codes.filter(x=>x!==isbn)].slice(0,40),
       description:open?undefined:'This directory record links to individual chapters. A complete book file is unavailable.'}
   })
   let total:number|undefined
   if(i.source && !i.suggest){
-    const sql=where.length?'SELECT COUNT(*) AS n'+clause:'SELECT sum(quantity) AS n FROM doab_batches'
+    const sql=where.length||join?'SELECT COUNT(*) AS n'+clause:'SELECT sum(quantity) AS n FROM doab_batches'
     total=Number((await run(sql,...parameters))[0]?.n)
   }
   return {items,more:!i.suggest && results.length>size,total}

@@ -1,6 +1,7 @@
 import {onHold} from './publication-holds.js'
 import {editionLanguage} from './edition-languages.js'
 import {doabLanguages} from './doab-languages.js'
+import {directoryContributors} from './doab-contributors.js'
 import type { Entry, Results, SearchInput, Work } from '../src/types.js'
 import {lookup,localMatch,matches,norm,rank,isbnRE,type Query} from '../src/query.js'
 import {catalogObject} from './catalog-db.js'
@@ -141,7 +142,12 @@ export async function withEditions(items:Entry[]){
     // Rebuild catalog languages on read, including for books saved before
     // language filtering. Never rewrite the member's stored entry or notes.
     if(work.id.startsWith('doab:') && work.source==='Directory of Open Access Books'){
-      work={...work,...doabLanguages(work.id.slice(5))}
+      const handle=work.id.slice(5)
+      // Only restore metadata for the indexed directory entry. A publisher
+      // record and its verified PDF may carry different, edition-specific credits.
+      const canonical=work.url==='https://directory.doabooks.org/handle/20.500.12854/'+handle
+      const extra=canonical && work.authors.length<=1?directoryContributors(handle,work.authors[0]||''):{}
+      work={...work,...doabLanguages(handle),...extra}
     }
     return {...entry,work}
   })
