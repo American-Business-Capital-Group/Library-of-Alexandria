@@ -5,6 +5,7 @@ import type {IncomingMessage} from 'node:http'
 import {isAbsolute, join, relative, resolve, sep} from 'node:path'
 import {session} from './auth.js'
 import {editions, invalidateEditions} from './editions.js'
+import {byteRange,pdfByteLimit} from './pdf-limit.js'
 
 const privateHeaders = {
   'Cache-Control': 'private, no-store',
@@ -13,7 +14,6 @@ const privateHeaders = {
   'Cross-Origin-Resource-Policy': 'same-origin',
   'Referrer-Policy': 'no-referrer',
 }
-const fileLimit = 14_000_000 // Same maximum as the publication endpoint.
 type Reply = {status: number; headers: Record<string,string>; body?: Buffer}
 const fail = (status:number, headers:Record<string,string> = {}):Reply =>
   ({status, headers: {...privateHeaders, ...headers}})
@@ -35,7 +35,7 @@ export function checkCatalogRoot(base = process.env.OPENALEX_DIRECTORY, project 
 // Verify a bounded snapshot before sending any part of it, even for HEAD.
 // A file replacement between verification and the response cannot change it.
 async function verifiedPdf(path:string, hash:string, bytes:number) {
-  if (bytes > fileLimit || !(await lstat(path)).isFile()) throw Error('Unavailable PDF')
+  if (bytes > pdfByteLimit || !(await lstat(path)).isFile()) throw Error('Unavailable PDF')
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   try {
     const stat = await file.stat()
@@ -52,16 +52,6 @@ async function verifiedPdf(path:string, hash:string, bytes:number) {
   } finally {
     await file.close()
   }
-}
-
-function byteRange(value:string, size:number) {
-  const match = /^bytes=(\d*)-(\d*)$/i.exec(value.trim())
-  if (!match || (!match[1] && !match[2])) return
-  const first = Number(match[1]), last = Number(match[2])
-  if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last)) return
-  const start = match[1] ? first : Math.max(0, size - last)
-  const end = match[1] && match[2] ? Math.min(last, size - 1) : size - 1
-  if (start <= end && start < size) return {start, end}
 }
 
 export async function localReader(req:Pick<IncomingMessage,'url'|'method'|'headers'>):Promise<Reply> {

@@ -71,7 +71,7 @@ try {
     copy:{...title.copy,bytes:incoming.length,sha256:digest,original:'https://example.org/2.pdf'}}
   const admit=(w=addition,originHeader=origin,data=incoming)=>mf.dispatchFetch(origin+'/api/acquisitions?action=publish',{
     method:'POST',headers:{cookie,origin:originHeader,'content-type':'application/pdf','x-library':'acquisitions',
-      'x-edition':Buffer.from(JSON.stringify(w)).toString('base64url'),'x-reviewed-sha256':digest},body:data})
+      'x-edition':Buffer.from(JSON.stringify(w)).toString('base64url'),'x-reviewed-sha256':w.copy.sha256},body:data})
   assert.equal((await admit()).status,401)
   const readBook=(hash=sha256,range)=>mf.dispatchFetch(origin+'/library/files/'+hash+'.pdf',{headers:range?{cookie,range}:{cookie}})
   assert.equal((await readBook()).status,401)
@@ -190,6 +190,50 @@ try {
   assert.equal(coverage.records,coverage.counts.stax+coverage.counts.otl)
   assert.equal(coverage.bytes,incoming.length+body.length)
   assert.deepEqual(Buffer.from(await (await readBook(digest)).arrayBuffer()),incoming)
+  // Only local, synthetic fixtures are written to this disposable R2 bucket.
+  // A matching object length cannot substitute for a complete read-back.
+  const encode=(id,data)=>{
+    const copy={...addition.copy,bytes:data.length,sha256:createHash('sha256').update(data).digest('hex')}
+    return {...addition,id,identifiers:[id.toUpperCase()],copy}
+  }
+  const intended=Buffer.from('%PDF-1.7 expected\n%%EOF')
+  const stored=encode('doab:119',intended)
+  await bucket.put('openalex/2026-10-14/fulltext/'+stored.copy.sha256+'.pdf',Buffer.from('%PDF-1.7 modified\n%%EOF'))
+  assert.equal((await admit(stored,origin,intended)).status,503)
+  assert.equal((await readBook(stored.copy.sha256)).status,404)
+  assert.equal((await post('coverage')).copies,2)
+  const big=Buffer.alloc(24_000_000,32)
+  big.write('%PDF-1.7\n')
+  big.write('a range at the old boundary',13_999_990)
+  big.write('\n%%EOF',big.length-6)
+  const large=encode('doab:120',big)
+  const over={...large,copy:{...large.copy,bytes:big.length+1}}
+  assert.equal((await admit(over)).status,400)
+  assert.equal((await admit(large,origin,big.subarray(0,1024))).status,422)
+  assert.equal((await admit(large,origin,Buffer.alloc(big.length+1))).status,413)
+  assert.equal((await readBook(large.copy.sha256)).status,404)
+  const published=await admit(large,origin,big)
+  assert.equal(published.status,200)
+  assert.deepEqual(await published.json(),{id:large.id,sha256:large.copy.sha256,bytes:big.length,verified:true,added:true,count:4})
+  assert.equal((await post('coverage')).bytes,coverage.bytes+big.length)
+  const returned=await readBook(large.copy.sha256)
+  assert.equal(returned.status,200)
+  const fullHash=createHash('sha256')
+  for await(const part of returned.body)fullHash.update(part)
+  assert.equal(fullHash.digest('hex'),large.copy.sha256)
+  for(const [range,start,end] of [['bytes=13999990-14000016',13999990,14000016],['Bytes=-6',big.length-6,big.length-1]]){
+    const res=await readBook(large.copy.sha256,range)
+    assert.equal(res.status,206)
+    assert.equal(res.headers.get('content-range'),'bytes '+start+'-'+end+'/'+big.length)
+    assert.deepEqual(Buffer.from(await res.arrayBuffer()),big.subarray(start,end+1))
+  }
+  for(const range of ['bytes=-','bytes=-0','bytes=0-2,10-20','bytes=24000000-','bytes=0-9007199254740992']){
+    const res=await readBook(large.copy.sha256,range)
+    assert.equal(res.status,416)
+    assert.equal(res.headers.get('content-range'),'bytes */'+big.length)
+    assert.equal((await res.arrayBuffer()).byteLength,0)
+  }
+  console.log('Passed Worker 24 MB publication, full read-back, ranges, corruption and oversize checks.')
   assert.equal((await post('inbox')).quotes[0].id,request.id)
   await post('status',{ id:request.id,status:'Reviewing' })
   assert.equal((await post('inbox')).quotes[0].status,'Reviewing')

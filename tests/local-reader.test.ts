@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {after, before, beforeEach, test} from 'node:test'
 import type {Entry, Work} from '../src/types.js'
+import {pdfByteLimit} from '../server/pdf-limit.js'
 
 // No saved credentials, real storage, outbound requests or listening socket.
 delete process.env.VERCEL
@@ -43,6 +44,17 @@ function post(action:string, data:unknown, token = cookie) {
 const read = (headers:Record<string,string> = {}, method = 'GET', url = path) =>
   localReader({url, method, headers:{host, cookie, ...headers}})
 const manifest = (...rows:Work[]) => writeFileSync(catalog, JSON.stringify(rows))
+
+function largeEdition(size:number) {
+  const data = Buffer.alloc(size, 0x20)
+  data.write('%PDF-1.7\n')
+  data.write('Range across former limit', 13_999_990)
+  data.write('\n%%EOF\n', size - 7)
+  const digest = sha(data)
+  manifest({...work, copy:{...work.copy!, sha256:digest, bytes:size}})
+  writeFileSync(join(dir, digest + '.pdf'), data)
+  return {url:path.replace(hash, digest), digest}
+}
 
 after(() => rmSync(root, {recursive:true, force:true}))
 before(async () => {
@@ -124,6 +136,35 @@ test('PDF byte ranges, suffixes and If-Range validate offsets and return the req
   const stale = await read({range:'bytes=2-4', 'if-range':'"other"'})
   assert.equal(stale.status, 200)
   assert.deepEqual(stale.body, bytes)
+})
+
+test('a signed-in reader receives the full 24 MB edition, a range and the final bytes', async () => {
+  assert.equal(pdfByteLimit, 24_000_000)
+  const {url, digest} = largeEdition(pdfByteLimit)
+  assert.equal((await read({cookie:''}, 'GET', url)).status, 401)
+  const full = await read({}, 'GET', url)
+  assert.equal(full.status, 200)
+  assert.equal(full.headers['Content-Length'], '24000000')
+  assert.equal(full.body?.length, pdfByteLimit)
+  assert.equal(sha(full.body!), digest)
+  const part = await read({range:'bytes=13999990-14000014'}, 'GET', url)
+  assert.equal(part.status, 206)
+  assert.equal(part.headers['Content-Range'], 'bytes 13999990-14000014/24000000')
+  assert.equal(part.body?.toString(), 'Range across former limit')
+  const suffix = await read({range:'bytes=-7'}, 'GET', url)
+  assert.equal(suffix.status, 206)
+  assert.equal(suffix.headers['Content-Range'], 'bytes 23999993-23999999/24000000')
+  assert.equal(suffix.body?.toString(), '\n%%EOF\n')
+})
+
+test('even a valid digest and a tiny range cannot bypass the 24 MB limit', async () => {
+  const {url} = largeEdition(pdfByteLimit + 1)
+  for (const [method, headers] of [['GET', {}], ['HEAD', {}], ['GET', {range:'bytes=0-4'}]] as const) {
+    const reply = await read(headers, method, url)
+    assert.equal(reply.status, 503)
+    assert.equal(reply.body, undefined)
+    assert.match(reply.headers['Cache-Control'], /no-store/)
+  }
 })
 
 test('a catalog removal, unknown hash or publication hold takes effect even when the file exists', async () => {

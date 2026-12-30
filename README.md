@@ -94,7 +94,7 @@ Run the local server with `OPENALEX_DIRECTORY` set to the absolute path of that 
 
 The Sites worker serves individually reviewed, unchanged PDF files only to signed-in readers. **Hosted books** lists these editions. A library PDF link, file size, credit, page count, original source and license accompany each one. Ordinary catalog records and the OpenAlex open-access flag never trigger automatic redistribution. See [hosting](extras/site/README.md) for the manifest and storage format.
 
-The local Node server also supports the signed-in PDF reader. Keep `OPENALEX_DIRECTORY` outside the project or inside its `.private` folder. Place the reviewed manifest at `fulltext/catalog.json` and each corresponding file at `fulltext/<sha256>.pdf` under that directory. Keep these files out of the static site. Each local request verifies the current manifest, the file size and the SHA-256 of the entire file before returning a page range or download. The same 14,000,000-byte limit applies to each edition.
+The local Node server also supports the signed-in PDF reader. Keep `OPENALEX_DIRECTORY` outside the project or inside its `.private` folder. Place the reviewed manifest at `fulltext/catalog.json` and each corresponding file at `fulltext/<sha256>.pdf` under that directory. Keep these files out of the static site. Each local request verifies the current manifest, the file size and the SHA-256 of the entire file before returning a page range or download. The same 24,000,000-byte limit applies to each edition.
 
 For new editions, include a verified two-letter language code in the publication manifest. The [language importer](scripts/edition-languages.py) fills gaps in older DOAB records using exact handles and matching DOIs. It leaves unresolved or multilingual editions unclassified. Run it with the DOAB CSV and a directory of verified publication receipts to check the generated lookup. Keep receipts and the original data outside the public source tree.
 
@@ -141,4 +141,4 @@ For hosted builds see [the Worker instructions](extras/site/README.md). The opti
 
 The source code is available under the [MIT License](LICENSE). American Business Capital Group, Inc. retains its name, badge and brand rights. Replace branding when distributing an independent service. Fonts, model weights, linked publications and datasets retain their own licenses. The app includes no full-text archive, production records, administrator credentials or model weights.
 
-The Library of Alexandria v1.13 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved
+The Library of Alexandria v1.14 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved
