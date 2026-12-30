@@ -1,6 +1,7 @@
 // All data in this check is synthetic. Miniflare uses an ephemeral D1 database.
 import assert from 'node:assert/strict'
 import { randomBytes, createHash } from 'node:crypto'
+import { gzipSync } from 'node:zlib'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { hash } from './password.mjs'
@@ -252,6 +253,35 @@ try {
     const parts = await DB.prepare('SELECT COUNT(*) AS n FROM library_parts WHERE id=?').bind(id).first()
     assert.equal(parts.n,1)
   })
+  // Follow a sparse title search across multiple requests in the real Worker.
+  const version='2026-10-14',root='openalex/'+version+'/',volumes=[]
+  for(let n=1;n<=11;n++){
+    const id=String(n).padStart(4,'0'),count=n===11?18:1
+    const records=Array.from({length:count},(_,i)=>['W'+(800000+n*100+i),
+      n===11?'978123 ways to learn':'100 lessons',2026,false,'en'])
+    const data=gzipSync(JSON.stringify(records))
+    await bucket.put(root+id+'/00001.bin',data)
+    await bucket.put(root+id+'/manifest.json',JSON.stringify({
+      count,version,size:1024,chunks:[[records[0][1],'00001.bin',0,data.length]]
+    }))
+    volumes.push({id,count})
+  }
+  await bucket.put(root+'registry.json',JSON.stringify({version,count:28,volumes,complete:true}))
+  assert.equal((await post('coverage')).index.count,28)
+  const input={source:'OpenAlex title index',q:'978123',direct:false}
+  const sample=await post('search',{...input,q:'100',suggest:true})
+  assert.equal(sample.items.length,2)
+  assert(!sample.scan && !sample.direct)
+  const firstPass=await post('search',input)
+  assert(firstPass.scan && !firstPass.more && !firstPass.direct && !firstPass.items.length)
+  const page=await post('search',{...input,cursors:{title:firstPass.scan}})
+  assert(page.more && page.next.title && !page.direct && !page.scan)
+  assert.equal(page.items.length,16)
+  const rest=await post('search',{...input,cursors:page.next,page:2})
+  assert.equal(rest.items.length,2)
+  assert(!rest.more && !rest.scan && !rest.direct)
+  assert.equal(new Set([...page.items,...rest.items].map(w=>w.id)).size,18)
+  console.log('Passed Worker title index, literal numeric search, suggestions, continuations and paging.')
   console.log('Passed Worker account, roles, sessions, search, shelf, quotes, large records and write conflicts.')
 } finally {
   await mf.dispose()

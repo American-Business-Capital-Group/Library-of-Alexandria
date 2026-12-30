@@ -76,6 +76,10 @@ Provider counts change and can overlap. [OpenAlex basic paging](https://help.ope
 
 ### OpenAlex book edition
 
+For a private title search, open **Library → Browse by source → OpenAlex title index**. Enter the beginning of the title, including any initial article or number. Case, accents and punctuation are normalized. Suggestions sample the first two volumes. Submit the search and use **Next** and **Previous** to read through matches in all installed volumes, 16 records at a time. Different editions keep their own rows. Clear the search to browse by page number.
+
+This mode sends the query only to the library server. It uses the installed titles and identifiers and skips live metadata lookups. Opening an external source link takes you to that provider. Switch to **OpenAlex** for live author and identifier searches, additional metadata and filters. Switching away clears the private query.
+
 Open **Library → Nonfiction → OpenAlex** or select the OpenAlex count on the Library page. With the default sort and no filters, page numbers address the installed book records directly. These records come from the **2026-10-14** public [OpenAlex Works snapshot](https://openalex.s3.amazonaws.com/data/parquet/works/manifest.json). Each import volume is sorted by title. The order across volumes follows the import sequence so adding a volume preserves existing page numbers. The book index includes all languages, untitled records, records without full text and works classified as books by OpenAlex. That classification alone does not establish genre.
 
 One optional API request per visible page adds current authors, publication details and full-text links. If the live service is unavailable the installed page still displays, including its stable OpenAlex IDs. Choose **Browse the live catalog, newest first** for current records without entering a search. Searching or applying a filter also uses the live index, which can cover newer works. Its total changes independently. Do not add source counts to estimate the number of distinct titles.
@@ -141,4 +145,4 @@ For hosted builds see [the Worker instructions](extras/site/README.md). The opti
 
 The source code is available under the [MIT License](LICENSE). American Business Capital Group, Inc. retains its name, badge and brand rights. Replace branding when distributing an independent service. Fonts, model weights, linked publications and datasets retain their own licenses. The app includes no full-text archive, production records, administrator credentials or model weights.
 
-The Library of Alexandria v1.14 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved
+The Library of Alexandria v1.15 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved

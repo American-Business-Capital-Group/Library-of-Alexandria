@@ -22,7 +22,7 @@ const otl = 'https://open.umn.edu/opentextbooks/textbooks'
 import {row,list,rows,plain,strings,norm,words,digitYear,languages,language,httpsUrl,lookup,matches,localMatch,doiOf,rank,isbnRE,arxivRE,empty, type Query, type Page, type Row} from '../src/query.js'
 import {matchesLive,openAlexClient} from '../src/openalex.js'
 import {findIsbn,isbnTerms,normalizeIsbn} from '../src/isbn.js'
-import {oclcNumber} from '../src/query.js'
+import {oclcNumber,titleIndex} from '../src/query.js'
 
 function book(key:string, isbn:string, title:string, author:string, year:number, publisher:string, subjects:string[],open=false):Work {
   return { id:'ol:'+key, title, authors:[author], year, publisher, subjects, isbn, identifiers:[key],
@@ -245,13 +245,14 @@ function sources(i:Query) {
 export async function search(input:SearchInput, browser=false):Promise<Results>{
   const q=input.q.trim()
   const i:Query={...input,q,page:input.suggest?1:input.page||1,key:lookup(q,!!input.suggest)}
-  if(i.key.type==='isbn' && !i.suggest && !isbnRE.test(i.key.value)){
+  if(i.source!==titleIndex && i.key.type==='isbn' && !i.suggest && !isbnRE.test(i.key.value)){
     return {items:[],warnings:['Enter a complete ISBN-10 or ISBN-13, or choose a suggestion.'],more:false}
   }
   try {
     const index=await bookIndex(i)
     if(index) return index
   } catch {
+    if(i.source===titleIndex)return {items:[],warnings:['The installed title index could not be read. Retry this search.'],more:false}
     return {items:[],warnings:['The archived OpenAlex page could not be read. Retry or enter a term to search the live catalog.'],more:false}
   }
   const local=(!q || i.source===OTL || i.source===STAX?[]:picks).filter(w=>matches(w,i) && localMatch(w,i))

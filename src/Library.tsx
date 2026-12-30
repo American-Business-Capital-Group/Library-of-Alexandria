@@ -14,7 +14,7 @@ import type { Entry, Kind, Results, SearchInput, Work } from './types'
 import {ReaderEntry} from './Reader'
 import {ConfirmAction} from './ConfirmAction'
 import {searchShelf} from './shelf'
-import {lookup, suggestedIdentifier} from './query'
+import {lookup, suggestedIdentifier, titleIndex} from './query'
 import {languageNames as languages} from './languages'
 import {Collections,type Coverage} from './Collections'
 import './library.css'
@@ -352,6 +352,8 @@ function Catalog({ member, shelf, entries, save, remove, ask }: Props) {
   const inputRef = useRef<HTMLInputElement>(null)
   const filterForm = useRef<HTMLFormElement>(null)
   const top = useRef<HTMLDivElement>(null)
+  const titleOnly = !shelf && filters.source === titleIndex
+  const hasTitleIndex = (coverage?.index?.count ?? 0) > 0 && (!kind || kind === 'nonfiction')
   const visibleFilters = (Object.keys(filters) as (keyof Filters)[]).filter(key => filters[key] && (key!=='source'||shelf))
   const saved = useMemo(() => new Map(entries.map(e => [e.work.id, e])), [entries])
   const params = useMemo(() => ({ kind, ...filters, q: query, page, sort, cursors:bookmarks.current.get(page) }), [kind, filters, query, page, sort])
@@ -404,18 +406,23 @@ function Catalog({ member, shelf, entries, save, remove, ask }: Props) {
     setMessage('')
     if (query === next && page === 1 && (error || results.warnings.length || results.archive)) setRetry(r => r + 1)
   }
-  const previewKey = lookup(input, true)
+  const previewKey = titleOnly ? undefined : lookup(input, true)
+  const matchedId = (work: Work) => previewKey && suggestedIdentifier(work, previewKey)
   function selectSuggestion(work: Work) {
     inputRef.current?.blur()
-    search(suggestedIdentifier(work,previewKey) || work.title.slice(0, 160))
+    search(matchedId(work) || work.title.slice(0, 160))
     setDetail(work)
   }
   function updateFilters(next: Filters) {
-    setFilters(next)
+    const useIndex = next.source === titleIndex
+    setFilters(useIndex ? {source: titleIndex} : next)
+    if (useIndex) setSort('relevance')
     setPanel(false)
-    search()
+    // Never carry a private title (even an unsubmitted draft) into a provider search.
+    search(titleOnly && !useIndex ? '' : input.trim())
   }
   function resetSearch() {
+    if (titleOnly) return search('')
     setFilters({})
     setKind(undefined)
     setPanel(false)
@@ -444,7 +451,7 @@ function Catalog({ member, shelf, entries, save, remove, ask }: Props) {
   const sectionName = shelf ? 'Saved works' : query ? 'Search results' : 'Browse the catalog'
   const perPage = results.archive || filters.source === 'Hosted books' || filters.source === 'OpenStax' ? 16 :
     filters.source === 'Open Textbook Library' || filters.source === 'Directory of Open Access Books' ? 20 : 0
-  const pages = !shelf && perPage && results.sourceTotal ? Math.ceil(results.sourceTotal / perPage) : 0
+  const pages = !shelf && !(titleOnly && query) && perPage && results.sourceTotal ? Math.ceil(results.sourceTotal / perPage) : 0
   const counts = !busy && !error && <span>{shown.length.toLocaleString()} {shown.length === 1 ? 'work' : 'works'}{!shelf && (results.more || page > 1) && ' on page ' + page.toLocaleString()}{!shelf && results.sourceTotal!==undefined && (results.more || page>1) && ' · '+results.sourceTotal.toLocaleString()+' source records'}</span>
   const pager= !shelf && !busy && !error && (results.more || page>1) && <div className="la-pages">
     <button type="button" className="la-btn" disabled={page===1} onClick={()=>changePage(page-1)}>Previous</button>
@@ -480,6 +487,7 @@ function Catalog({ member, shelf, entries, save, remove, ask }: Props) {
       {collectionTabs.map(({ code, label, Icon }) =>
         <button key={label} aria-pressed={kind === code} onClick={() => {
           setKind(code)
+          if (titleOnly) return updateFilters(!code || code === 'nonfiction' ? filters : {})
           if (code && filters.source && !sources[filters.source]?.includes(code)) setFilters({ ...filters, source: undefined })
           setPanel(false)
           search()
@@ -489,6 +497,7 @@ function Catalog({ member, shelf, entries, save, remove, ask }: Props) {
       <LibraryBig/>
       <select aria-label="Browse by source" value={filters.source || ''} onChange={event=>updateFilters({...filters,source:event.target.value||undefined})}>
         <option value="">All sources</option>
+        {(hasTitleIndex || titleOnly) && <option disabled={!hasTitleIndex} value={titleIndex}>{titleIndex}</option>}
         {Object.keys(sources).filter(name=>!kind || sources[name].includes(kind)).map(name=>
           <option key={name} value={name}>{name}</option>)}
       </select>
@@ -504,10 +513,11 @@ function Catalog({ member, shelf, entries, save, remove, ask }: Props) {
       }}>
         <Search aria-hidden="true" />
         <input ref={inputRef} role="combobox" autoComplete="off" maxLength={160}
-          aria-label={shelf ? 'Search saved works and notes' : 'Search by title, author, ISBN, DOI or other record number'}
+          spellCheck={titleOnly ? false : undefined}
+          aria-label={shelf ? 'Search saved works and notes' : titleOnly ? 'Search the beginning of a book title' : 'Search by title, author, ISBN, DOI or other record number'}
           aria-expanded={dropdown} aria-controls={dropdown ? listId : undefined} aria-autocomplete="list" aria-describedby={listId + '-privacy'}
           aria-activedescendant={dropdown && active >= 0 ? listId + '-' + active : undefined}
-          placeholder={shelf ? 'Search saved works and notes…' : 'Search by title, author, ISBN, DOI or record number…'}
+          placeholder={shelf ? 'Search saved works and notes…' : titleOnly ? 'First words of a book title…' : 'Search by title, author, ISBN, DOI or record number…'}
           value={input} onChange={e => { setInput(e.target.value); setFocus(true) }}
           onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
           onKeyDown={e => {
@@ -531,17 +541,20 @@ function Catalog({ member, shelf, entries, save, remove, ask }: Props) {
           {suggestions.map((work, i) => <div key={work.id} role="option" aria-selected={active === i} id={listId + '-' + i}
             onMouseDown={event => event.preventDefault()} onClick={() => selectSuggestion(work)}>
             {work.kind === 'paper' ? <FileText /> : <BookOpen />}
-            <div><strong>{work.title}</strong><small>{[byline(work), suggestedIdentifier(work,previewKey) || work.isbn || work.doi || work.source].filter(Boolean).join(' · ')}</small></div>
+            <div><strong>{work.title}</strong><small>{[byline(work), matchedId(work) || work.isbn || work.doi || work.source].filter(Boolean).join(' · ')}</small></div>
           </div>)}
         </div>}
       </form>
-      <button className="la-btn la-filter-button" aria-label={'Filters' + (visibleFilters.length ? ' (' + visibleFilters.length + ')' : '')}
+      {!titleOnly && <button className="la-btn la-filter-button" aria-label={'Filters' + (visibleFilters.length ? ' (' + visibleFilters.length + ')' : '')}
         aria-expanded={panel} onClick={() => setPanel(prev => !prev)}>
         <SlidersHorizontal /><span>Filters</span>{visibleFilters.length > 0 && <b>{visibleFilters.length}</b>}
-      </button>
+      </button>}
     </div>
     <p id={listId + '-privacy'} className="la-privacy"><ShieldCheck />
-      {shelf || filters.source==='Hosted books' ? (shelf?'Bookshelf searches stay in your browser.':'Search complete PDFs stored in the library by title, author or identifier.') : 'Your browser may send search terms and filters directly to OpenAlex as you type. Other catalogs also receive search terms.'}
+      {titleOnly ? 'Enter the first words of a book title. Suggestions show a sample. Search checks the full installed edition. Your query stays on this library’s server.'
+        : shelf ? 'Bookshelf searches stay in your browser.'
+        : filters.source==='Hosted books' ? 'Search complete PDFs stored in the library by title, author or identifier.'
+        : 'Your browser may send search terms and filters directly to OpenAlex as you type. Other catalogs also receive search terms.'}
     </p>
     {panel ? <FiltersPanel value={filters} kind={kind} shelf={shelf} apply={updateFilters} formRef={filterForm} close={() => setPanel(false)} />
       : visibleFilters.length > 0 && <div className="la-tags">
@@ -557,14 +570,14 @@ function Catalog({ member, shelf, entries, save, remove, ask }: Props) {
         <h2>{sectionName}</h2>
         {counts}
         {!shelf && results.archive && <p className="la-archive-note">
-          OpenAlex · {results.archive.version} edition{results.archive.complete?'':' · Import in progress'}.
-          {' '}<button className="la-link" type="button" onClick={()=>{
+          {titleOnly ? titleIndex : 'OpenAlex'} · {results.archive.version} edition{results.archive.complete?'':' · Import in progress'}.
+          {!titleOnly && <> <button className="la-link" type="button" onClick={()=>{
             setSort('newest'); setFilters({source:'OpenAlex'}); setPanel(false); search('')
-          }}>Browse the live catalog, newest first</button>
+          }}>Browse the live catalog, newest first</button></>}
         </p>}
       </div>
       <div className="la-controls">
-        <label className="la-sort">
+        {!titleOnly && <label className="la-sort">
           <ArrowDownUp />
           <select aria-label={shelf ? 'Sort bookshelf' : 'Sort this page'} value={sort} onChange={e => {
             bookmarks.current.clear()
@@ -577,7 +590,7 @@ function Catalog({ member, shelf, entries, save, remove, ask }: Props) {
             <option value="title">Title A–Z</option>
           </select>
           <ChevronDown />
-        </label>
+        </label>}
         <div className="la-display" role="group" aria-label="Result layout">
           <button className="la-icon" aria-label="Grid view" aria-pressed={grid} onClick={() => setGrid(true)}><LayoutGrid /></button>
           <button className="la-icon" aria-label="List view" aria-pressed={!grid} onClick={() => setGrid(false)}><List /></button>
@@ -592,7 +605,8 @@ function Catalog({ member, shelf, entries, save, remove, ask }: Props) {
       : !shown.length ? <div className="la-empty" role="status">
         {shelf && !entries.length ? <><BookMarked /><h3>Your bookshelf is empty</h3>Use the bookmark on a work in Library to keep it here.</>
           : <><Search /><h3>No matching works{results.more ? ' on this page' : ''}</h3>
-            {results.more ? 'Try the next page or adjust your filters.' : 'Try fewer filters, a shorter title or another identifier.'}
+            {titleOnly ? 'Try just the first word or two of the title.'
+              : results.more ? 'Try the next page or adjust your filters.' : 'Try fewer filters, a shorter title or another identifier.'}
             <button className="la-btn" onClick={resetSearch}>Reset search</button></>}
       </div>
       : <div className={grid ? 'la-grid' : 'la-list'}>

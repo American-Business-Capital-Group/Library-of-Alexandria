@@ -3,6 +3,7 @@ import {contributorNames} from './credits.js'
 import {findIsbn, isbnRE, normalizeIsbn} from './isbn.js'
 import {languages, shortCodes} from './languages.js'
 const OL = 'Open Library'
+export const titleIndex = 'OpenAlex title index'
 const arxivRE = /^(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z-]+)?\/\d{7})(?:v\d+)?$/i
 type Row = Record<string,unknown>
 const row = (v:unknown): Row => v && typeof v==='object' ? v as Row : {}

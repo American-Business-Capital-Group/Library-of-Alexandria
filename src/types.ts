@@ -6,7 +6,7 @@ export interface Work {
  source:string; url:string; pdf?:string; open:boolean; language?:string; otherLanguages?:string[]; subjects:string[];
  isbn?:string; doi?:string; identifiers?:string[]; description?:string; cover?:string
 }
-export type Cursors = Partial<Record<'books'|'papers'|'arxiv'|'pmc',string>>
+export type Cursors = Partial<Record<'books'|'papers'|'arxiv'|'pmc'|'title',string>>
 export interface SearchInput {
  cursors?:Cursors;
  q:string; kind?:Kind; source?:string; language?:string; yearFrom?:number; yearTo?:number;
@@ -15,6 +15,7 @@ export interface SearchInput {
 }
 export interface Results {
  archive?:{version:string;complete:boolean};
+ scan?:string
  direct?:Array<{feed:'books'|'papers'|'arxiv';fallback:Work[];hasMore:boolean}>; omitIds?:string[];
  items:Work[]; warnings:string[]; more:boolean; sourceTotal?:number; next?:Cursors }
 export type Entry = {work:Work; notes:string; status:'Want to read'|'Reading'|'Finished'; savedAt:string; revision?:string}

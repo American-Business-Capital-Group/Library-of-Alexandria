@@ -2,9 +2,32 @@ import type { SearchInput, Results, Work } from './types.js'
 import { api } from './api.js'
 import {requestSignal} from './requestSignal.js'
 import { matchesLive, openAlexClient } from './openalex.js'
-import { lookup, rank, row, type Query } from './query.js'
+import { lookup, rank, row, titleIndex, type Query } from './query.js'
+
+// A sparse prefix may need several bounded reads to complete one page.
+// Keep partial matches private until the page is known to be complete.
+async function searchTitles(input:SearchInput,signal:AbortSignal):Promise<Results> {
+  const items:Work[]=[]
+  const scanned=new Set<string>()
+  let cursors=input.cursors, edition:string|undefined
+  while(true){
+    signal.throwIfAborted()
+    const result=await api<Results>('search',{...input,cursors,direct:false},signal)
+    signal.throwIfAborted()
+    if(result.warnings.length)throw Error(result.warnings.join(' '))
+    if(!result.archive || (edition && edition!==result.archive.version) || result.direct?.length ||
+      (result.scan && (input.suggest || scanned.has(result.scan) || scanned.size>=999)))
+      throw Error('The installed title index could not be read. Retry this search.')
+    edition=result.archive.version
+    items.push(...result.items)
+    if(!result.scan)return {...result,items}
+    scanned.add(result.scan)
+    cursors={title:result.scan}
+  }
+}
 
 export async function catalogSearch(input:SearchInput, signal:AbortSignal) {
+  if(input.source===titleIndex)return searchTitles(input,signal)
   const result=await api<Results>('search',{...input,direct:true},signal)
   if(!result.direct?.length && !result.archive) return result
   const resolved=await resolveSources(input,result,signal)
@@ -37,6 +60,7 @@ export async function catalogSearch(input:SearchInput, signal:AbortSignal) {
 
 export async function resolveSources(input:SearchInput, result:Results, signal:AbortSignal):Promise<Results> {
   const {direct,omitIds,...served}=result
+  if(input.source===titleIndex)return served
   if(!direct?.length && !served.archive) return served
   const q=input.q.trim()
   const query:Query={...input,q,page:input.suggest?1:input.page||1,key:lookup(q,!!input.suggest)}
