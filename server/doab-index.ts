@@ -4,6 +4,7 @@ import {chapterOnly} from './doab-chapters.js'
 import {doab} from './doab.js'
 import {doabLanguages,languageHandles} from './doab-languages.js'
 import {contributorHandles,directoryContributors} from './doab-contributors.js'
+import {extraIsbns,isbnHandles} from './doab-isbns.js'
 import {findIsbn,isbnRE,isbnTerms} from '../src/isbn.js'
 import {norm,httpsUrl, type Query, type Page} from './catalog.js'
 
@@ -51,9 +52,26 @@ export async function indexedDoab(i:Query,localOnly=false):Promise<Page> {
   if(i.key.type==='isbn') {
     const numbers=isbnTerms(i.key.value,i.suggest)
     if(!numbers.length)return {items:[],more:false,total:0}
-    // The same constraint must govern counts and page boundaries. Only
-    // expand the prefix actually typed, never a generated equivalent.
-    terms.push('('+numbers.map((code,n)=>'{isbn codes}:"'+code+'"'+(i.suggest && n===0?'*':'')).join(' OR ')+')')
+    // FTS splits OCLC:123 into two words. Check untagged space-delimited
+    // numbers before COUNT, OFFSET and LIMIT so it can't masquerade as an ISBN.
+    // Only the typed number may be a prefix, never its computed equivalent.
+    const handles=isbnHandles(numbers,i.suggest)
+    const narrow:string[]=[],match:string[]=[]
+    for(const [n,code] of numbers.entries()){
+      const prefix=i.suggest && n===0
+      narrow.push('{isbn codes}:"'+code+'"'+(prefix?'*':''))
+      match.push("instr(' ' || coalesce(isbn,'') || ' ' || coalesce(codes,'') || ' ', ?) > 0")
+      parameters.push(' '+code+(prefix?'':' '))
+    }
+    if(handles.length){
+      match.push('handle IN (SELECT value FROM json_each(?))')
+      parameters.push(JSON.stringify(handles))
+      if(handles.length<=128)narrow.push('handle:('+handles.map(h=>'"'+h+'"').join(' OR ')+')')
+    }
+    // For broad typeahead (e.g. 978), avoid thousands of FTS clauses.
+    // The exact predicate still covers both sets and can stop at the limit.
+    if(handles.length<=128)terms.push('('+narrow.join(' OR ')+')')
+    where.push('('+match.join(' OR ')+')')
   }
   else if(i.key.type==='oclc'){
     // Only match the tagged control number, never another identifier with
@@ -97,7 +115,7 @@ export async function indexedDoab(i:Query,localOnly=false):Promise<Page> {
   const items:Work[]=results.slice(0,size).map(r=>{
     const handle=String(r.handle)
     const open=!chapterOnly.has(handle)
-    const codes=[String(r.isbn||''), ...String(r.codes||'').split(' ')].filter(Boolean)
+    const codes=[...new Set([String(r.isbn||''), ...String(r.codes||'').split(' '), ...extraIsbns(handle)].filter(Boolean))]
     const isbn=i.key.type==='isbn'?findIsbn(codes,i.key.value,i.suggest):codes.find(x=>isbnRE.test(x))
     return {id:'doab:'+handle,title:String(r.title),source,kind:'nonfiction',open,...doabLanguages(handle),
       url:'https://directory.doabooks.org/handle/20.500.12854/'+handle,

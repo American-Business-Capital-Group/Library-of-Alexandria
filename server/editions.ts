@@ -2,6 +2,7 @@ import {onHold} from './publication-holds.js'
 import {editionLanguage} from './edition-languages.js'
 import {doabLanguages} from './doab-languages.js'
 import {directoryContributors} from './doab-contributors.js'
+import {extraIsbns} from './doab-isbns.js'
 import type { Entry, Results, SearchInput, Work } from '../src/types.js'
 import {lookup,localMatch,matches,norm,rank,isbnRE,type Query} from '../src/query.js'
 import {catalogObject} from './catalog-db.js'
@@ -148,6 +149,12 @@ export async function withEditions(items:Entry[]){
       const canonical=work.url==='https://directory.doabooks.org/handle/20.500.12854/'+handle
       const extra=canonical && work.authors.length<=1?directoryContributors(handle,work.authors[0]||''):{}
       work={...work,...doabLanguages(handle),...extra}
+      const codes=canonical?extraIsbns(handle):[]
+      if(codes.length){
+        const isbn=work.isbn||codes[0]
+        const identifiers=[...new Set([...(work.identifiers||[]),...codes])].filter(code=>code!==isbn)
+        work={...work,isbn,identifiers:identifiers.slice(0,40)}
+      }
     }
     return {...entry,work}
   })

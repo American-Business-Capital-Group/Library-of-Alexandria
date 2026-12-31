@@ -9,7 +9,7 @@ const abcg='https://abc-angels.com'
 export const route=()=>window.location.pathname.replace(/\/+$/,'')||'/'
 const links=[['/','Home'],['/about','About'],['/download','Download']]
 export function Footer(){
- return <footer><span>{title} v1.17</span> · Artificial Intelligence Designed Exclusively by the <a href={abcg} target="_blank" rel="noreferrer">American Business Capital Group, Inc.</a> © 2026 All Rights Reserved</footer>
+ return <footer><span>{title} v1.18</span> · Artificial Intelligence Designed Exclusively by the <a href={abcg} target="_blank" rel="noreferrer">American Business Capital Group, Inc.</a> © 2026 All Rights Reserved</footer>
 }
 
 function Header({path}:{path:string}){
