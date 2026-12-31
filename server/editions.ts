@@ -3,6 +3,7 @@ import {editionLanguage} from './edition-languages.js'
 import {doabLanguages} from './doab-languages.js'
 import {directoryContributors} from './doab-contributors.js'
 import {extraIsbns} from './doab-isbns.js'
+import {directoryAccess} from '../src/doab-access.js'
 import type { Entry, Results, SearchInput, Work } from '../src/types.js'
 import {lookup,localMatch,matches,norm,rank,isbnRE,type Query} from '../src/query.js'
 import {catalogObject} from './catalog-db.js'
@@ -139,7 +140,8 @@ export async function withEditions(items:Entry[]){
   if(!items.length)return items
   const records=await editions().catch(()=>undefined)
   return items.map(entry=>{
-    let work=records?.size?decorate(entry.work,records):entry.work
+    const accessible=directoryAccess(entry.work)
+    let work=records?.size?decorate(accessible,records):accessible
     // Rebuild catalog languages on read, including for books saved before
     // language filtering. Never rewrite the member's stored entry or notes.
     if(work.id.startsWith('doab:') && work.source==='Directory of Open Access Books'){

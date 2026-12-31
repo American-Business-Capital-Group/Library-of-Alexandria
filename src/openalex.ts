@@ -1,6 +1,7 @@
 import type { Work } from './types.js'
 import {findIsbn,normalizeIsbn} from './isbn.js'
-import {row,rows,plain,strings,norm,words,digitYear,language,httpsUrl,doiOf,isbnRE,arxivRE,arxivPrefix,empty,matches,
+import {directoryAccess, locationHandle} from './doab-access.js'
+import {row,rows,plain,strings,norm,words,digitYear,language,httpsUrl,doiOf,isbnRE,arxivRE,arxivPrefix,empty,matches,fieldMatch,
   type Row, type Query, type Page} from './query.js'
 
 const OA='OpenAlex', AR='arXiv'
@@ -11,6 +12,18 @@ type Transport = (base:string, params:Record<string,string>, i:Query)=>Promise<R
 // Re-applying those filters locally would discard valid provider hits.
 export function matchesLive(work:Work,i:Query) {
   return matches(work,{...i,subject:undefined,author:undefined})
+}
+
+function publisherMatch(name:string,term?:string) {
+  return !!term && fieldMatch(norm(name),norm(term).split(' '))
+}
+
+// Keep the name that satisfied the filter. Never join terms across a
+// journal and its host, or substitute the search text for a returned name.
+function publisherFor(source:Row,term?:string,arxiv=false) {
+  const venue=plain(source.display_name),host=plain(source.host_organization_name)
+  if(arxiv) return [venue,host].find(name=>publisherMatch(name,term)) || AR
+  return publisherMatch(host,term) ? host : venue || host || undefined
 }
 
 function biomedicalIds(ids:Row) {
@@ -68,7 +81,7 @@ export function openAlexClient(request:Transport, useCursor:boolean) {
     }
     if(i.publisher && !arxiv && type==='text'){
       const journals=await request('https://api.openalex.org/autocomplete/sources',{q:i.publisher},i)
-      const journalIds=rows(journals.results).filter(x=>norm(plain(x.display_name)).includes(norm(i.publisher!)))
+      const journalIds=rows(journals.results).filter(x=>publisherMatch(plain(x.display_name),i.publisher))
         .map(x=>plain(x.id).split('/').pop()).filter(id=>id && /^S\d+$/.test(id))
       if(journalIds.length) filter.push('primary_location.source.id:'+journalIds.join('|'))
       else {
@@ -123,12 +136,12 @@ export function openAlexClient(request:Transport, useCursor:boolean) {
       if(type==='isbn' && !isbn) continue
       const identifiers=[key,...isbns.filter(x=>x!==isbn),...(preprint?['arXiv:'+arxivId]:[]),...med.identifiers]
       const authors=rows(r.authorships).map(a=>plain(row(a.author).display_name||a.raw_author_name)).filter(Boolean)
-      const host=plain(journal.host_organization_name)
-      const publisher=i.publisher && norm(host).includes(norm(i.publisher)) ? host : plain(journal.display_name)||host||undefined
-      items.push({id:doi && !(books && i.source===OA && i.kind==='nonfiction')?'doi:'+doi:'oa:'+key,title,authors:authors.slice(0,60),kind:books?'nonfiction':'paper',source:arxiv?AR:OA,isbn,
-        year:digitYear(r.publication_year),publisher:arxiv?AR:publisher,
+      const publisher=publisherFor(journal,i.publisher,arxiv)
+      const work:Work={id:doi && !(books && i.source===OA && i.kind==='nonfiction')?'doi:'+doi:'oa:'+key,title,authors:authors.slice(0,60),kind:books?'nonfiction':'paper',source:arxiv?AR:OA,isbn,
+        year:digitYear(r.publication_year),publisher,
         subjects:strings([topic.display_name,row(topic.subfield).display_name,row(topic.field).display_name]),
-        language:language(r.language),doi,identifiers:identifiers.slice(0,40),url,pdf,open:preprint || !!pdf || row(r.open_access).is_oa===true})
+        language:language(r.language),doi,identifiers:identifiers.slice(0,40),url,pdf,open:preprint || !!pdf || row(r.open_access).is_oa===true}
+      items.push(books ? directoryAccess(work,locationHandle(oa)) : work)
     }
     const total=Number(row(data.meta).count)
     return {items,total,more:page.more,nextCursor:page.nextCursor}
@@ -193,8 +206,7 @@ export function openAlexClient(request:Transport, useCursor:boolean) {
         (!prefix || s.toLowerCase().startsWith(value.toLowerCase())))
       if (!id) continue
       const venue = row(row(record.primary_location).source)
-      const publisher = i.publisher && strings([venue.display_name,venue.host_organization_name])
-        .find(name=>norm(name).includes(norm(i.publisher!))) || 'arXiv'
+      const publisher = publisherFor(venue,i.publisher,true)
       const topic = row(record.primary_topic)
       const med=biomedicalIds(ids)
       if((type==='pmid' && med.pmid!==value) || (type==='pmcid' && med.pmcid!==value) || (type==='openalex' && key!==value)) continue

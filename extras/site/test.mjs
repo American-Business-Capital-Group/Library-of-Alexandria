@@ -144,6 +144,31 @@ try {
   assert.ok(otherIsbn.items[0].identifiers.includes('9781805119197'))
   assert.equal((await post('search',{source:directory.source,q:'978',suggest:true})).items.filter(w=>w.id==='doab:188206').length,1)
   console.log('Passed Worker supplemental ISBNs, suggestions, filtered totals and OCLC separation.')
+  const number={source:directory.source,q:'W3007972327'}
+  const hint=await post('search',{...number,q:'W300797',suggest:true})
+  const identified=await post('search',number)
+  assert.equal(identified.sourceTotal,1)
+  const chapter=identified.items[0]
+  assert.equal(hint.items[0].id,chapter.id)
+  assert.ok(chapter.identifiers.includes('DOAB:35305'))
+  assert.equal(chapter.open,false)
+  assert.equal(chapter.pdf,undefined)
+  assert.match(chapter.description,/individual chapters/)
+  for(const filter of [{open:true},{pdf:true}]){
+    const result=await post('search',{...number,...filter})
+    assert.equal(result.sourceTotal,0)
+    assert.deepEqual(result.items,[])
+  }
+  const legacy={...chapter,open:true,pdf:'https://example.org/chapter.pdf',identifiers:[number.q]}
+  const {entries:[chapterEntry]}=await post('save',{member:profile.email,work:legacy,status:'Reading',notes:'Keep page reference',savedAt:new Date().toISOString()})
+  const recovered=(await post('session')).entries[0]
+  assert.equal(recovered.notes,'Keep page reference')
+  assert.equal(recovered.work.pdf,undefined)
+  assert.equal(recovered.work.open,false)
+  assert.equal(recovered.revision,chapterEntry.revision)
+  assert.ok(recovered.work.identifiers.includes('DOAB:35305'))
+  assert.equal((await post('remove',{id:chapter.id,revision:chapterEntry.revision,member:profile.email})).entries.length,0)
+  console.log('Passed Worker OpenAlex number lookup, chapter filters and legacy directory bookmarks.')
   for(const [q,label] of [['OL123456','Open Library'],['arXiv:1810.0480','arXiv']]){
     const incomplete=await post('search',{q})
     assert.deepEqual(incomplete.items,[])

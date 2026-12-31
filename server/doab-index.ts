@@ -1,6 +1,7 @@
 import type {Work} from '../src/types.js'
 import {bookDatabase} from './catalog-db.js'
 import {chapterOnly} from './doab-chapters.js'
+import {chapterNotice,directoryUrl} from '../src/doab-access.js'
 import {doab} from './doab.js'
 import {doabLanguages,languageHandles} from './doab-languages.js'
 import {contributorHandles,directoryContributors} from './doab-contributors.js'
@@ -118,12 +119,12 @@ export async function indexedDoab(i:Query,localOnly=false):Promise<Page> {
     const codes=[...new Set([String(r.isbn||''), ...String(r.codes||'').split(' '), ...extraIsbns(handle)].filter(Boolean))]
     const isbn=i.key.type==='isbn'?findIsbn(codes,i.key.value,i.suggest):codes.find(x=>isbnRE.test(x))
     return {id:'doab:'+handle,title:String(r.title),source,kind:'nonfiction',open,...doabLanguages(handle),
-      url:'https://directory.doabooks.org/handle/20.500.12854/'+handle,
+      url:directoryUrl(handle),
       authors:r.credit?[String(r.credit)]:[],...directoryContributors(handle,String(r.credit||'')),
       subjects:[],pdf:open?httpsUrl(r.pdf):undefined,
       doi:r.doi?String(r.doi):undefined,isbn,publisher:r.publisher?String(r.publisher):undefined,
       year:Number(r.yr)||undefined,identifiers:['DOAB:'+handle,...codes.filter(x=>x!==isbn)].slice(0,40),
-      description:open?undefined:'This directory record links to individual chapters. A complete book file is unavailable.'}
+      description:open?undefined:chapterNotice}
   })
   let total:number|undefined
   if(i.source && !i.suggest){
