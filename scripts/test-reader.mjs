@@ -44,14 +44,17 @@ for(const m of [Map,WeakMap]){
 const browser=await chromium.launch({headless:true,chromiumSandbox:true,executablePath:process.env.CHROME_BIN})
 try{
   for(const width of [1400,390]){
-    const page=await browser.newPage({viewport:{width,height:870},serviceWorkers:'block'})
+    const context=await browser.newContext({viewport:{width,height:870},serviceWorkers:'block'})
     const errors=[],removals=[]
     let workers=0
-    page.on('pageerror',e=>errors.push(String(e)))
-    page.on('dialog',d=>{errors.push('Native prompt');void d.dismiss()})
-    page.setDefaultTimeout(7500)
-    await page.addInitScript({content:olderEngine})
-    await page.route('**/*',route=>{
+    context.on('page',tab=>{
+      tab.on('pageerror',e=>errors.push(String(e)))
+      tab.on('dialog',d=>{errors.push('Native prompt');void d.dismiss()})
+    })
+    context.setDefaultTimeout(7500)
+    await context.addInitScript({content:olderEngine})
+    if(width===390)await context.addInitScript(()=>Object.defineProperty(navigator,'locks',{value:undefined}))
+    await context.route('**/*',route=>{
       const req=route.request(),url=new URL(req.url())
       if(url.origin!==origin)return route.abort()
       if(url.pathname==='/api/desk'){
@@ -76,6 +79,7 @@ try{
       }
       return route.fulfill({path,headers})
     })
+    const page=await context.newPage()
     const button=(name,scope=page)=>scope.getByRole('button',{name,exact:typeof name==='string'})
     const prompt=page.getByRole('alertdialog')
     async function checkPrompt(){
@@ -113,7 +117,81 @@ try{
       await page.getByLabel('Bookmarked pages').waitFor({state:'hidden'})
       assert.equal(await page.getByLabel('Page number').inputValue(),'1')
       assert.equal(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('loa:page:')).length),0)
+
+      // Both readers start without bookmarks. A turn in the other tab must
+      // keep the first tab's bookmark without moving the first tab's view.
+      const other=await context.newPage()
+      await other.goto(origin+'/library')
+      await button(/^Details for/,other).click()
+      await button('Read library PDF',other).click()
+      await other.getByText('Progress saved on this device').waitFor()
+      await button('Next page',other).waitFor()
+      await button('Bookmark page').click()
+      await button('Next page',other).click()
+      const stored=()=>page.evaluate(()=>{
+        const key=Object.keys(localStorage).find(k=>k.startsWith('loa:page:'))
+        return key?JSON.parse(localStorage.getItem(key)):null
+      })
+      await other.waitForFunction(()=>Object.keys(localStorage).some(k=>
+        k.startsWith('loa:page:') && JSON.parse(localStorage.getItem(k))?.page===2))
+      assert.deepEqual(await stored(),{page:2,bookmarks:[1]},'A page turn in a second tab lost the first bookmark')
+      await other.getByLabel('Bookmarked pages').waitFor()
+      assert.equal(await page.getByLabel('Page number').inputValue(),'1')
+      assert.equal(await other.getByLabel('Page number').inputValue(),'2')
       await button('Close reader').click()
+      await button('Resume page 2').click()
+      await button('Bookmark page').waitFor()
+      assert.equal(await page.getByLabel('Page number').inputValue(),'2')
+
+      // An already open confirmation must never clear a newer bookmark.
+      await button('Clear progress').click()
+      await checkPrompt()
+      await button('Bookmark page',other).click()
+      await prompt.waitFor({state:'hidden'})
+      await page.locator('select[aria-label="Bookmarked pages"] option[value="2"]').waitFor({state:'attached'})
+      assert.deepEqual(await stored(),{page:2,bookmarks:[1,2]})
+      assert.equal(await button('Bookmark page').getAttribute('aria-pressed'),'true')
+      await button('Bookmark page').click()
+      await other.locator('select[aria-label="Bookmarked pages"] option[value="2"]').waitFor({state:'detached'})
+      assert.equal(await button('Bookmark page',other).getAttribute('aria-pressed'),'false')
+      assert.deepEqual(await stored(),{page:2,bookmarks:[1]})
+      await button('Clear progress').click()
+      await button('Clear progress',prompt).click()
+      await other.getByLabel('Bookmarked pages').waitFor({state:'hidden'})
+      assert.equal(await other.getByLabel('Page number').inputValue(),'1')
+      assert.equal(await stored(),null)
+      await button('Next page',other).click()
+      await button('Close reader').click()
+      await button('Resume page 2').waitFor()
+      assert.deepEqual(await stored(),{page:2,bookmarks:[]})
+      if(width===1400){
+        await button('Resume page 2').click()
+        await button('Previous page').click()
+        await page.waitForFunction(()=>Object.keys(localStorage).some(k=>
+          k.startsWith('loa:page:') && JSON.parse(localStorage.getItem(k))?.page===1))
+        await Promise.all([button('Bookmark page').click(),button('Bookmark page',other).click()])
+        for(const tab of [page,other])await tab.getByText('Saved (2)',{exact:true}).waitFor({state:'attached'})
+        assert.deepEqual(await stored(),{page:1,bookmarks:[1,2]})
+        await button('Close reader').click()
+      }
+      await other.close()
+      // Storage may be unavailable in a private or embedded browser.
+      const prior=await stored()
+      const restricted=await context.newPage()
+      await restricted.addInitScript(()=>{
+        Object.defineProperty(window,'localStorage',{get(){throw new DOMException('Unavailable','SecurityError')}})
+      })
+      await restricted.goto(origin+'/library')
+      await button(/^Details for/,restricted).click()
+      await button('Read library PDF',restricted).click()
+      await restricted.getByText('Progress lasts until you close details').waitFor()
+      await button('Next page',restricted).click()
+      await button('Bookmark page',restricted).click()
+      await button('Close reader',restricted).click()
+      await button('Resume page 2',restricted).click()
+      await restricted.getByLabel('Bookmarked pages').waitFor()
+      assert.deepEqual(await stored(),prior)
+      await restricted.close()
       await notes.fill('Unsent edits')
       await button('Close details').click()
       await checkPrompt()
@@ -143,8 +221,8 @@ try{
       await button(/^Save to bookshelf/).waitFor()
       assert.deepEqual(removals,['two'])
       assert.deepEqual(errors,[])
-      console.log(width,'PDF render, search, resume, clear, draft conflict, discard and removal passed')
+      console.log(width,'PDF render, search, two-tab bookmarks, resume, clear, draft conflict, discard and removal passed')
     }catch(error){console.error(errors,await page.locator('body').innerText().then(t=>t.slice(-350)));throw error}
-    finally{await page.close()}
+    finally{await context.close()}
   }
 }finally{await browser.close()}

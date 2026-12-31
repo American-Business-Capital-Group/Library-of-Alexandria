@@ -52,7 +52,9 @@ Choose **Collections** on the Library page to see the number of installed record
 
 Select **Hosted PDFs**, choose a title, and select **Read library PDF**. The reader loads its [PDF.js](https://github.com/mozilla/pdf.js) code from the same site. Its search runs on your device. Use the left and right arrow keys for pages, Ctrl+F or Command+F to find a phrase, and Text for selectable text. Image-only scans may have no searchable text. Use **Open PDF** to read the original document in your browser.
 
-Last page and bookmarks stay in this browser, separated by account and edition. Clear progress in the reader before leaving a shared device. The server stores shelf status and notes separately. Pasted DOI, PMC, PubMed, arXiv and OpenAlex links are parsed as identifiers. The search service never visits a pasted URL directly.
+Last page and bookmarks stay in this browser, separated by account and edition. When you open the same PDF in two tabs, each keeps its own page in view. Bookmarks appear in both tabs. Reopening the reader takes you to the last page visited in either tab. Clearing progress resets both tabs. If another tab changes a bookmark or the resume page while you are confirming, review the changes and choose **Clear progress** again. Reload older tabs to use these safeguards.
+
+Clear progress in the reader before leaving a shared device. The server stores shelf status and notes separately. Pasted DOI, PMC, PubMed, arXiv and OpenAlex links are parsed as identifiers. The search service never visits a pasted URL directly.
 
 Book identifiers work on the Bookshelf, too. As you type, suggestions show matching prefixes. Submit the full identifier for a specific edition. Free-text shelf searches include private notes and run entirely in your browser.
 
@@ -147,4 +149,4 @@ For hosted builds see [the Worker instructions](extras/site/README.md). The opti
 
 The source code is available under the [MIT License](LICENSE). American Business Capital Group, Inc. retains its name, badge and brand rights. Replace branding when distributing an independent service. Fonts, model weights, linked publications and datasets retain their own licenses. The app includes no full-text archive, production records, administrator credentials or model weights.
 
-The Library of Alexandria v1.16 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved
+The Library of Alexandria v1.17 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved

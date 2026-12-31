@@ -3,6 +3,30 @@
 export type Position = {page:number; bookmarks:number[]}
 export const start = ():Position=>({page:1,bookmarks:[]})
 
+export type ProgressChange =
+  | {type:'visit'; page:number}
+  | {type:'bookmark'; page:number; add:boolean}
+  | {type:'clear'; expected:Position}
+
+// Apply the user's intent to the most recent device state. A tab can be
+// looking at a different page from the shared resume location.
+export function changePosition(current:Position,change:ProgressChange):Position|null {
+  switch(change.type){
+    case 'visit':return {...current,page:change.page}
+    case 'bookmark':{
+      const pins=new Set(current.bookmarks)
+      if(change.add)pins.add(change.page)
+      else pins.delete(change.page)
+      return {...current,bookmarks:[...pins].sort((a,b)=>a-b)}
+    }
+    case 'clear':{
+      const {page,bookmarks}=change.expected
+      return current.page===page && current.bookmarks.length===bookmarks.length &&
+        current.bookmarks.every((n,i)=>n===bookmarks[i]) ? null : current
+    }
+  }
+}
+
 export async function positionKey(member:string,hash:string) {
   const bytes=new TextEncoder().encode(JSON.stringify([member.trim().toLowerCase(),hash]))
   const digest=await crypto.subtle.digest('SHA-256',bytes)

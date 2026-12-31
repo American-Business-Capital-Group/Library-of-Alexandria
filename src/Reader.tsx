@@ -6,40 +6,85 @@ import license from 'pdfjs-dist/LICENSE?raw'
 import coreLicense from 'core-js/LICENSE?raw'
 import type {Work} from './types'
 import {ConfirmAction} from './ConfirmAction'
-import {positionKey, restore, start, pageText, findPage, literal, type Position} from './reading'
+import {positionKey, restore, start, changePosition, pageText, findPage, literal, type Position, type ProgressChange} from './reading'
 
 type Edition={title:string;copy:NonNullable<Work['copy']>}
 
-export function ReaderEntry({title,copy,member}:Edition & {member:string}) {
-  const [open,setOpen]=useState(false)
-  const [key,setKey]=useState<string>()
-  const [position,setPosition]=useState(start)
+export function ReaderEntry(props:Edition & {member:string}) {
+  if(!/^[0-9a-f]{64}$/.test(props.copy.sha256))return null
+  return <DeviceReader key={props.member+':'+props.copy.sha256} {...props} />
+}
+
+function DeviceReader({title,copy,member}:Edition & {member:string}) {
+  const [view,setView]=useState<number>()
+  const [key,setKey]=useState<string|null>()
+  const [saved,setSaved]=useState(start)
+  const latest=useRef(saved)
+  const [reset,setReset]=useState(0)
+  const pages=copy.pages
+  function refresh(value:Position|null){
+    latest.current=value??start()
+    setSaved(latest.current)
+    if(!value){
+      setView(page=>page===undefined?undefined:1)
+      setReset(n=>n+1)
+    }
+  }
   useEffect(()=>{
     let active=true
-    setKey(undefined)
-    setPosition(start())
-    positionKey(member,copy.sha256).then(k=>{
+    positionKey(member,copy.sha256).then(id=>{
       if(!active)return
-      setPosition(restore(localStorage.getItem(k),copy.pages))
-      setKey(k)
-    }).catch(()=>{/* Private browsing can block device storage. */})
+      refresh(restore(localStorage.getItem(id),pages))
+      setKey(id)
+    }).catch(()=>{if(active)setKey(null)})
     return ()=>{active=false}
-  },[copy.sha256,copy.pages,member])
-  function remember(next:Position,clear=false) {
-    setPosition(next)
+  },[copy.sha256,pages,member])
+  useEffect(()=>{
     if(!key)return
+    const sync=(event?:StorageEvent)=>{
+      if(event && event.key!==null && event.key!==key)return
+      try{
+        // A queued storage event can describe an older write.
+        const value=localStorage.getItem(key)
+        refresh(value===null?null:restore(value,pages))
+      }catch{setKey(null)}
+    }
+    window.addEventListener('storage',sync)
+    sync()
+    return ()=>window.removeEventListener('storage',sync)
+  },[key,pages])
+  function remember(change:ProgressChange){
+    if(change.type==='visit')setView(change.page)
+    function commit(){
+      if(!key){refresh(changePosition(latest.current,change));return}
+      let current=latest.current
+      try{
+        current=restore(localStorage.getItem(key),pages)
+        const next=changePosition(current,change)
+        if(next===null)localStorage.removeItem(key)
+        else if(next!==current)localStorage.setItem(key,JSON.stringify(next))
+        refresh(next)
+      }catch{
+        setKey(null)
+        refresh(changePosition(current,change))
+      }
+    }
+    // Serialize simultaneous writes where Web Locks is available. Older
+    // WebViews still merge each action with a fresh read before writing.
     try{
-      if(clear)localStorage.removeItem(key)
-      else localStorage.setItem(key,JSON.stringify(next))
-    }catch{setKey(undefined)}
+      if(key && navigator.locks){
+        void navigator.locks.request(key,commit).catch(commit)
+        return
+      }
+    }catch{/* Private browsing may restrict the lock manager. */}
+    commit()
   }
-  if(!/^[0-9a-f]{64}$/.test(copy.sha256))return null
   const url='/library/files/'+copy.sha256+'.pdf'
   return <>
-    <button type="button" className="la-btn la-primary" onClick={()=>setOpen(true)}>
-      <BookOpen />{position.page>1?'Resume page '+position.page:'Read library PDF'}</button>
+    <button type="button" className="la-btn la-primary" disabled={key===undefined} onClick={()=>setView(saved.page)}>
+      <BookOpen />{saved.page>1?'Resume page '+saved.page:'Read library PDF'}</button>
     <a className="la-btn" href={url} target="_blank" rel="noopener noreferrer">Open PDF <ExternalLink /></a>
-    {open && <Reader {...{title,copy,url,position,remember}} persistent={!!key} close={()=>setOpen(false)} />}
+    {view!==undefined && <Reader {...{title,copy,url,saved,remember,reset}} page={view} persistent={!!key} close={()=>setView(undefined)} />}
   </>
 }
 
@@ -113,8 +158,8 @@ function Page({doc,page,zoom,textMode,term}:{doc:PDFDocumentProxy;page:number;zo
   </section>
 }
 
-function Reader({title,copy,url,position,remember,persistent,close}:Edition & {
-  url:string; position:Position; remember:(next:Position,clear?:boolean)=>void; persistent:boolean; close:()=>void
+function Reader({title,copy,url,page,saved,remember,reset,persistent,close}:Edition & {
+  url:string; page:number; saved:Position; remember:(change:ProgressChange)=>void; reset:number; persistent:boolean; close:()=>void
 }){
   const dialog=useRef<HTMLDialogElement>(null)
   const query=useRef<HTMLInputElement>(null)
@@ -127,10 +172,9 @@ function Reader({title,copy,url,position,remember,persistent,close}:Edition & {
   const [term,setTerm]=useState('')
   const [message,setMessage]=useState('')
   const [scanning,setScanning]=useState(false)
-  const [clearing,setClearing]=useState(false)
-  const {page,bookmarks}=position
-  const latest=useRef(position)
-  useEffect(()=>{latest.current=position},[position])
+  const [clearing,setClearing]=useState<Position>()
+  const {bookmarks}=saved
+  useEffect(()=>{stop();setTerm('')},[reset])
   const pinned=bookmarks.includes(page)
   useEffect(()=>{
     const el=dialog.current!
@@ -166,7 +210,7 @@ function Reader({title,copy,url,position,remember,persistent,close}:Edition & {
   function jump(to:number){
     if(!Number.isInteger(to) || to<1 || to>copy.pages)return
     stop()
-    remember({...position,page:to})
+    remember({type:'visit',page:to})
   }
   function toggleSearch(show:boolean){
     stop()
@@ -192,7 +236,7 @@ function Reader({title,copy,url,position,remember,persistent,close}:Edition & {
       }else{
         setTerm(q)
         setPlain(true)
-        remember({...latest.current,page:result})
+        remember({type:'visit',page:result})
         setMessage(result===page && !newSearch?'Only this page matches.':'Match on page '+result)
       }
     }catch{if(!signal.aborted)setMessage('Search interrupted. Try the original PDF.')}
@@ -227,8 +271,7 @@ function Reader({title,copy,url,position,remember,persistent,close}:Edition & {
         <button type="button" onClick={()=>jump(page+1)} disabled={page>=copy.pages} title="Next page" aria-label="Next page"><ChevronRight /></button>
       </form>
       <div>
-        <button aria-label="Bookmark page" title="Bookmark page" aria-pressed={pinned} onClick={()=>remember({page,
-          bookmarks:pinned?bookmarks.filter(n=>n!==page):[...bookmarks,page].sort((a,b)=>a-b)})}><Bookmark fill={pinned?'currentColor':'none'}/></button>
+        <button aria-label="Bookmark page" title="Bookmark page" aria-pressed={pinned} onClick={()=>remember({type:'bookmark',page,add:!pinned})}><Bookmark fill={pinned?'currentColor':'none'}/></button>
         {bookmarks.length>0 && <select aria-label="Bookmarked pages" value="" onChange={e=>jump(Number(e.target.value))}>
           <option value="" disabled>Saved ({bookmarks.length})</option>
           {bookmarks.map(n=><option value={n} key={n}>Page {n}</option>)}
@@ -264,15 +307,15 @@ function Reader({title,copy,url,position,remember,persistent,close}:Edition & {
     <footer>
       <span aria-live="polite">Page {page} of {copy.pages}</span>
       <span>{persistent?'Progress saved on this device':'Progress lasts until you close details'}</span>
-      {(page>1 || bookmarks.length>0) && <button onClick={()=>{stop();setClearing(true)}}>Clear progress</button>}
+      {(page>1 || saved.page>1 || bookmarks.length>0) && <button onClick={()=>{stop();setClearing(saved)}}>Clear progress</button>}
       <details><summary>Credits</summary><div>
         <p>{copy.credit} · Unmodified edition · <a href={copy.licenseUrl} target="_blank" rel="noreferrer">{copy.license}</a></p>
         <details><summary>PDF.js · Apache License 2.0</summary><pre>{license}</pre></details>
         <details><summary>core-js · MIT License</summary><pre>{coreLicense}</pre></details>
       </div></details>
     </footer>
-    {clearing && <ConfirmAction question="Clear this book’s last page and bookmarks on this device?"
-      action="Clear progress" cancel={()=>setClearing(false)}
-      accept={()=>{setClearing(false);remember(start(),true)}} />}
+    {clearing===saved && <ConfirmAction question="Clear this book’s last page and bookmarks on this device?"
+      action="Clear progress" cancel={()=>setClearing(undefined)}
+      accept={()=>{setClearing(undefined);remember({type:'clear',expected:clearing})}} />}
   </dialog>
 }
