@@ -3,6 +3,21 @@ import type {Entry, SearchInput, Work} from './types.js'
 
 type ShelfInput = SearchInput & {status?: Entry['status']}
 
+export type ShelfDraft = Pick<Entry, 'work' | 'notes' | 'status'> & {
+  member: string
+  base?: Entry
+}
+
+// Only the authenticated member may resume an edit. Keep the original revision
+// (including an absent work) so a concurrent save or deletion still needs review.
+export function resumeDraft(draft: ShelfDraft | undefined, member: string, entries: readonly Entry[]): ShelfDraft | undefined {
+  if (!draft || !member || draft.member !== member) return
+  const current = entries.find(entry => entry.work.id === draft.work.id)
+  // Hosted copies can be withdrawn while the user is signed out.
+  const work = current?.work ?? {...draft.work, copy: undefined}
+  return {...draft, work, base: draft.base && {...draft.base, work}}
+}
+
 export function searchShelf(entries: readonly Entry[], input: ShelfInput): Work[] {
   const q = input.q.trim()
   const key = lookup(q, !!input.suggest)

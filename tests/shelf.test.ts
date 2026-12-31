@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {searchShelf} from '../src/shelf.js'
+import {resumeDraft, searchShelf, type ShelfDraft} from '../src/shelf.js'
 import type {Entry, Work} from '../src/types.js'
 
 const book: Work = {
@@ -23,6 +23,37 @@ const shelf: Entry[] = [
   {work: paper, notes: 'Compare DOAB:98693 and ISBN:9788024654751.', status: 'Finished', savedAt: '2026-12-13'},
 ]
 const ids = (q: string, suggest = false) => searchShelf(shelf, {q, suggest}).map(w => w.id)
+
+const member = 'reader@example.invalid'
+const draft: ShelfDraft = {member, work: book, base: {...shelf[0], revision: 'initial'}, notes: '', status: 'Finished'}
+
+test('only the same authenticated reader can resume a draft', () => {
+  assert.equal(resumeDraft(undefined, member, shelf), undefined)
+  assert.equal(resumeDraft(draft, 'other@example.invalid', shelf), undefined)
+  assert.equal(resumeDraft({...draft, member: ''}, '', shelf), undefined)
+})
+
+test('recovery uses current book metadata and preserves the original revision and edits', () => {
+  const latest = {...shelf[0], work: {...book, title: 'Updated title', copy: undefined}, revision: 'new'}
+  const edit = resumeDraft(draft, member, [shelf[1], latest])
+  assert.equal(edit?.work, latest.work)
+  assert.equal(edit?.base?.work, latest.work)
+  assert.equal(edit?.base?.revision, 'initial')
+  assert.equal(edit?.notes, '')
+  assert.equal(edit?.status, 'Finished')
+  assert.equal(draft.base?.work, book)
+})
+
+test('a draft cannot restore a withdrawn hosted copy or adopt a concurrent addition', () => {
+  const removed = resumeDraft(draft, member, [shelf[1]])
+  assert.equal(removed?.base?.revision, 'initial')
+  assert.equal(removed?.work.copy, undefined)
+  assert.equal(removed?.base?.work.copy, undefined)
+  const added = resumeDraft({...draft, base: undefined}, member, [{...shelf[0], revision: 'initial'}])
+  assert.equal(added?.work, book)
+  assert.equal(added?.base, undefined)
+  assert.ok(book.copy)
+})
 
 test('a complete handle or DOI cannot match a longer ID or a note mentioning it', () => {
   assert.deepEqual(ids('DOAB:98693'), [])

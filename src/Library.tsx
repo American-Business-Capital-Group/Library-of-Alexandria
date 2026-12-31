@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, Ref } from 'react'
 import {
   ArrowDownUp, Atom, Bookmark, BookMarked, BookOpen,
@@ -13,7 +13,7 @@ import { bibTeX, byline, citation, credits, nameList } from './credits'
 import type { Entry, Kind, Results, SearchInput, Work } from './types'
 import {ReaderEntry} from './Reader'
 import {ConfirmAction} from './ConfirmAction'
-import {searchShelf} from './shelf'
+import {searchShelf, type ShelfDraft} from './shelf'
 import {lookup, norm, suggestedIdentifier, titleIndex} from './query'
 import {languageNames as languages} from './languages'
 import {Collections,type Coverage} from './Collections'
@@ -21,6 +21,8 @@ import './library.css'
 
 interface Props {
   member: string
+  recovery?: ShelfDraft
+  onDraft: (draft?: ShelfDraft) => void
   shelf: boolean
   entries: Entry[]
   save: (entry: Entry) => Promise<Entry[]>
@@ -169,20 +171,25 @@ function ContributorList({role, names}: {role: 'Author' | 'Editor', names: strin
   return <p><strong>{label}</strong> {nameList(names)}</p>
 }
 
-function Details({ member, work, entry, save, remove, ask, close }: Pick<Props, 'member' | 'save' | 'remove' | 'ask'> & {
+function Details({ member, work, entry, recovery, onDraft, save, remove, ask, close }: Omit<Props, 'entries' | 'shelf'> & {
   work: Work, entry?: Entry, close: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   // A shelf refresh must never silently rebase an open draft.
-  const [base, setBase] = useState(entry)
-  const [notes, setNotes] = useState(entry?.notes ?? '')
-  const [status, setStatus] = useState<Entry['status']>(entry?.status ?? 'Want to read')
+  const [base, setBase] = useState(recovery ? recovery.base : entry)
+  const [notes, setNotes] = useState(recovery?.notes ?? entry?.notes ?? '')
+  const [status, setStatus] = useState<Entry['status']>(recovery?.status ?? entry?.status ?? 'Want to read')
   const [saving, setSaving] = useState(false)
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState(recovery ? 'Draft restored. Review your changes and save when ready.' : '')
   const [manualCopy, setManualCopy] = useState(false)
   const [pending, setPending] = useState<'remove' | 'review' | 'discard' | 'ask'>()
   const dirty = notes !== (base?.notes ?? '') || status !== (base?.status ?? 'Want to read')
   const conflict = base?.revision !== entry?.revision
+  // A background request can expire the session and unmount this dialog.
+  // Snapshot edits before paint and clear only on a clean edit or explicit close.
+  useLayoutEffect(() => {
+    onDraft(dirty ? {member, work, base, notes, status} : undefined)
+  }, [onDraft, dirty, member, work, base, notes, status])
   const {authors, editors} = credits(work)
   const identifiers = Array.from(new Set(work.identifiers)).filter(n => n !== work.doi && n !== work.isbn)
   const properties = [
@@ -223,7 +230,7 @@ function Details({ member, work, entry, save, remove, ask, close }: Pick<Props, 
       if (deleting) {
         if (!base) return
         await remove(base)
-        close()
+        if (dialog.current) close()
       } else {
         const entries = await save({ ...(base ?? initialEntry(work)), notes, status })
         setBase(entries.find(item => item.work.id === work.id))
@@ -326,7 +333,7 @@ function Details({ member, work, entry, save, remove, ask, close }: Pick<Props, 
 
 const emptyResults: Results = { items: [], warnings: [], more: false }
 
-function Catalog({ member, shelf, entries, save, remove, ask }: Props) {
+function Catalog({ member, shelf, entries, recovery, onDraft, save, remove, ask }: Props) {
   const [coverage,setCoverage]=useState<Coverage>()
   useEffect(()=>{
     if(shelf)return
@@ -354,7 +361,7 @@ function Catalog({ member, shelf, entries, save, remove, ask }: Props) {
   const [focus, setFocus] = useState(false)
   const [suggestions, setSuggestions] = useState<Work[]>([])
   const [active, setActive] = useState(-1)
-  const [detail, setDetail] = useState<Work>()
+  const [detail, setDetail] = useState<Work | undefined>(recovery?.work)
   const [grid, setGrid] = useState(true)
   const [saving, setSaving] = useState('')
   const [message, setMessage] = useState('')
@@ -660,7 +667,7 @@ function Catalog({ member, shelf, entries, save, remove, ask }: Props) {
       </div>}
     {pager}
     {detail && <Details key={detail.id} member={member} work={detail} entry={saved.get(detail.id)} save={save} remove={remove}
-      ask={ask} close={() => setDetail(undefined)} />}
+      recovery={recovery} onDraft={onDraft} ask={ask} close={() => {onDraft(); setDetail(undefined)}} />}
   </div>
 }
 

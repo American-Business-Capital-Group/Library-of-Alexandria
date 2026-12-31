@@ -34,6 +34,8 @@ Open [the local app](http://127.0.0.1:4173) and create an account. Every registr
 
 For the optional offline reader test, build first, install `playwright-core` with `npm install --no-save --package-lock=false playwright-core` and run `CHROME_BIN="/path/to/chrome" node scripts/test-reader.mjs`. It loads a synthetic book and shelf in isolated browser contexts at two widths with selected newer JavaScript APIs disabled. It never signs in to the live library.
 
+Run `CHROME_BIN="/path/to/chrome" node scripts/test-draft.mjs` with the same setup to check draft recovery on desktop and mobile. It simulates expired sessions, failed sign-ins, account changes and concurrent bookshelf edits offline.
+
 To provision one local administrator, **before opening registration** pipe one JSON line from a trusted secret manager into `node --import tsx scripts/owner.ts` on standard input. Supply strings named `firstName`, `lastName`, `phone`, `city`, `state`, `country`, `email` and `password` (12–128 characters). Restart the app. Never put real credentials in source code, command arguments or issues. A profile is reserved at startup. Registering the same email cannot elevate an account. Change the password from My account after provisioning.
 
 ## Find and read
@@ -63,6 +65,8 @@ Book identifiers work on the Bookshelf, too. As you type, suggestions show match
 The **All** tab includes suggestions from the installed Directory of Open Access Books and the library’s verified copies. Select a suggestion for a partially typed DOAB, OpenAlex, Open Textbook Library or OpenStax number to search for that exact record. If a provider is unavailable, you can still find hosted copies by identifier or switch to **Hosted PDFs** to browse them.
 
 If another tab or device changes a saved work while you edit it, the bookshelf keeps your draft open for comparison. **Use saved version** discards your edits after confirmation. **Keep editing my draft** lets you merge notes and save again. If someone removed the work, you can accept the removal or add it back. Changes to other titles stay intact.
+
+If your session expires while editing notes or reading status, sign in with the same account in the same tab. The bookshelf reopens the draft for review. You decide whether to save it. The draft stays in memory only. Reloading or closing the tab, signing out or signing in with a different account discards it.
 
 After upgrading from v1.09 or earlier, copy unsaved notes before reloading open tabs. Shelf writes now require the signed-in member’s email and the revision returned for an existing item. Omit the revision only when adding a new work.
 
@@ -155,4 +159,4 @@ For hosted builds see [the Worker instructions](extras/site/README.md). The opti
 
 The source code is available under the [MIT License](LICENSE). American Business Capital Group, Inc. retains its name, badge and brand rights. Replace branding when distributing an independent service. Fonts, model weights, linked publications and datasets retain their own licenses. The app includes no full-text archive, production records, administrator credentials or model weights.
 
-The Library of Alexandria v1.19 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved
+The Library of Alexandria v1.20 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved

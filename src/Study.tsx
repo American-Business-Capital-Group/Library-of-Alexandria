@@ -13,6 +13,7 @@ export function Privacy({close}:{close:()=>void}){
  return <dialog ref={ref} className="privacy" onClose={close}><button className="exit" onClick={close} aria-label="Close"><X/></button><h2>Privacy notice</h2>
  <p>American Business Capital Group, Inc. uses your name, email, phone, city, region and country to maintain your account. The app stores a password hash and uses an essential session cookie for up to 12 hours.</p>
  <p>Your bookshelf holds records, reading status and notes. Other readers cannot see them. The service stores account and bookshelf data on the server. Use the self-hosted version to keep it on your own computer.</p>
+ <p>If your session expires, this tab keeps unsaved notes and reading status in memory so you can sign back in and review them. Closing or reloading the tab, signing out or signing in with another account discards the draft.</p>
  <p>The PDF reader remembers your last page and bookmarks in this browser, separately for each account. Use the reader’s Clear progress control to erase them for a book. Searches inside a PDF stay on your device.</p>
  <p>Library searches and partial queries go to relevant public catalog services for results and suggestions. Opening a link takes you to that provider. Bookshelf filtering runs in your browser.</p>
  <p>Local AI sends the question and chosen sources to the runtime on your device. This app does not use your account, notes, prompts, orders or shelf to train models.</p>
