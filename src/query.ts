@@ -5,6 +5,12 @@ import {languages, shortCodes} from './languages.js'
 const OL = 'Open Library'
 export const titleIndex = 'OpenAlex title index'
 const arxivRE = /^(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z-]+)?\/\d{7})(?:v\d+)?$/i
+// arXiv switched from four to five sequence digits in January 2015.
+// A newer number can look complete one keystroke too early.
+export function arxivPrefix(value:string) {
+  return /^(?:\d{4}\.\d{1,3}|[a-z-]+(?:\.[a-z-]+)?\/\d{2,6})$/i.test(value) ||
+    (/^\d{4}\.\d{4}$/.test(value) && value.slice(0,4)>='1501')
+}
 type Row = Record<string,unknown>
 const row = (v:unknown): Row => v && typeof v==='object' ? v as Row : {}
 const list = (v:unknown):unknown[] => Array.isArray(v) ? v : []
@@ -52,6 +58,7 @@ function lookup(q:string, suggest:boolean) {
       .replace(/^https:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/(\d+)\/?$/i,'PMID:$1')
       .replace(/^https:\/\/(?:api\.)?openalex\.org\/(?:works\/)?(W\d+)\/?$/i,'$1')
       .replace(/^https:\/\/openlibrary\.org\/(?:works|books)\/(OL\d+[WM])(?:\/.*)?$/i,'$1')
+      .replace(/^https:\/\/lccn\.loc\.gov\/(\d+)\/?$/i,'LCCN:$1')
       .replace(/^https:\/\/(?:(?:www|search)\.)?worldcat\.org\/(?:oclc|title(?:\/[^/]+\/oclc)?)\/(\d+)\/?$/i,'OCLC:$1')
       .replace(/^https:\/\/(?:www\.)?arxiv\.org\/(?:abs|pdf|html)\/(.+?)\/?$/i,'$1')
       .replace(/^https:\/\/(?:dx\.)?doi\.org\//i,'')
@@ -63,13 +70,15 @@ function lookup(q:string, suggest:boolean) {
   if(oclc) return {type:'oclc',value:oclc}
   const isbn=normalizeIsbn(s)
   if(isbnRE.test(isbn) || (/^\d{3,12}$/.test(isbn) && (suggest || /^97[89]/.test(isbn) || /^isbn/i.test(q)))) return {type:'isbn', value:isbn}
-  if(/^OL\d+[WM]$/i.test(s)) return {type:'olid',value:s.toUpperCase()}
+  if(/^OL\d+[WM]?$/i.test(s)) return {type:'olid',value:s.toUpperCase()}
   if(/^W\d+$/i.test(s)) return {type:'openalex',value:s.toUpperCase()}
-  const numeric = /^(pmid|pmcid|pmc|otl|lccn|openstax)\s*[:#]?\s*(?:PMC)?(\d+)$/i.exec(s)
-  if(numeric) return {type:numeric[1].toLowerCase().replace(/^pmc$/,'pmcid'),value:numeric[2]}
+  const pmc=/^pmc(?:id)?\s*[:#]?\s*(?:PMC)?(\d+)$/i.exec(s)
+  if(pmc)return {type:'pmcid',value:pmc[1]}
+  const numeric = /^(pmid|otl|lccn|openstax)\s*[:#]?\s*(\d+)$/i.exec(s)
+  if(numeric) return {type:numeric[1].toLowerCase(),value:numeric[2]}
   const accession=s.replace(/\.pdf$/i,'')
   if(arxivRE.test(accession)) return {type:'arxiv',value:accession.replace(/v\d+$/i,'')}
-  if(suggest && /^(?:\d{4}\.\d{1,3}|[a-z-]+(?:\.[a-z-]+)?\/\d{2,6})$/i.test(s)) return {type:'arxiv',value:s}
+  if(suggest && arxivPrefix(s)) return {type:'arxiv',value:s}
   if(/^10\.\d{4,9}\/[^\s|,]+$/i.test(s) || (suggest && /^10\.\d{4,9}\/?$/.test(s))) return {type:'doi',value:s.toLowerCase()}
   return {type:'text',value:q}
 }
@@ -99,6 +108,44 @@ function matches(w:Work,i:Query) {
     (!i.yearFrom || (w.year??0)>=i.yearFrom) && (!i.yearTo || (w.year??Infinity)<=i.yearTo) &&
     (!i.author || contributorMatch(contributorNames(w),i.author)) && has(w.publisher||'',i.publisher) && has([w.title,...w.subjects].join(' '),i.subject)
 }
+// Match complete, labelled record data only. A title, note or unrelated
+// identifier must never become the number submitted by a suggestion.
+function recordId(work:Work,key:Query['key'],suggest:boolean){
+  const value=key.value.toLowerCase()
+  let first:string|undefined
+  for(const raw of [work.id,...work.identifiers||[]]){
+    let id:string|undefined, label=''
+    switch(key.type){
+      case 'pmcid':
+        id=/^(?:pmcid:\s*(?:PMC)?|pmc:?)(\d+)$/i.exec(raw)?.[1]
+        label='PMC'
+        break
+      case 'pmid':
+        id=/^pmid:(\d+)$/i.exec(raw)?.[1]
+        label='PMID:'
+        break
+      case 'arxiv': {
+        const code=/^arxiv:(.+)$/i.exec(raw)?.[1].replace(/v\d+$/i,'')
+        if(code && arxivRE.test(code) && !arxivPrefix(code))id=code
+        label='arXiv:'
+        break
+      }
+      case 'olid':
+        id=/^(?:ol:)?(OL\d+[MW])$/i.exec(raw)?.[1].toUpperCase()
+        break
+      case 'lccn':
+        id=/^lccn:(\d+)$/i.exec(raw)?.[1]
+        label='LCCN:'
+        break
+    }
+    if(!id || label.length+id.length>160)continue
+    if(id.toLowerCase()===value)return label+id
+    if(!first && suggest && id.toLowerCase().startsWith(value))first=label+id
+  }
+  return first
+}
+const recordTypes=new Set(['pmcid','pmid','arxiv','olid','lccn'])
+
 function localMatch(w:Work,q:Query) {
   const term = norm(q.key.value)
   if(!term) return !q.q
@@ -108,11 +155,11 @@ function localMatch(w:Work,q:Query) {
     return q.suggest ? number?.startsWith(q.key.value) : number===q.key.value
   })
   if(q.key.type==='doi') return q.suggest ? w.doi?.toLowerCase().startsWith(q.key.value) : w.doi?.toLowerCase()===q.key.value
+  if(recordTypes.has(q.key.type))return !!recordId(w,q.key,!!q.suggest)
   const ids = [w.doi,w.isbn,...w.identifiers||[]].filter(Boolean).join(' ')
   if(q.key.type!=='text'){
-    const prefix=['openalex','olid'].includes(q.key.type)?'':q.key.type==='pmcid'?'PMC':q.key.type+':'
-    const canonical=(s:string)=>s.toLowerCase().replace(/^pmcid\s*:\s*(?:pmc)?/,'pmc')
-      .replace(/^(?:oa|ol):/,'').replace(/^pmc:/,'pmc')
+    const prefix=q.key.type==='openalex'?'':q.key.type+':'
+    const canonical=(s:string)=>s.toLowerCase().replace(/^oa:/,'')
     const expected=canonical(prefix+q.key.value)
     return [w.id,...w.identifiers||[]].some(id=>q.suggest ? canonical(id).startsWith(expected) : canonical(id)===expected)
   }
@@ -123,6 +170,7 @@ function localMatch(w:Work,q:Query) {
 // Keep a selected number visible in the suggestion and in the submitted
 // search. Replacing an identifier with a long, ambiguous title loses editions.
 export function suggestedIdentifier(work:Work, key:Query['key']) {
+  if(recordTypes.has(key.type))return recordId(work,key,true)
   if(key.type==='openalex'){
     const code=[...work.identifiers||[],work.id.replace(/^oa:/,'')].find(v=>/^W\d+$/.test(v) && v.startsWith(key.value))
     if(code)return code

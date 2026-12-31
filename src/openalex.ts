@@ -1,6 +1,6 @@
 import type { Work } from './types.js'
 import {findIsbn,normalizeIsbn} from './isbn.js'
-import {row,rows,plain,strings,norm,words,digitYear,language,httpsUrl,doiOf,isbnRE,arxivRE,empty,matches,
+import {row,rows,plain,strings,norm,words,digitYear,language,httpsUrl,doiOf,isbnRE,arxivRE,arxivPrefix,empty,matches,
   type Row, type Query, type Page} from './query.js'
 
 const OA='OpenAlex', AR='arXiv'
@@ -44,7 +44,7 @@ export function openAlexClient(request:Transport, useCursor:boolean) {
       filter.push('isbn:'+value)
     }
     if(type==='doi') filter.push((i.suggest?'doi_starts_with:':'doi:')+value)
-    if(type==='arxiv') filter.push(arxivRE.test(value)?'arxiv:'+value:'doi_starts_with:10.48550/arxiv.'+value)
+    if(type==='arxiv') filter.push(i.suggest && arxivPrefix(value)?'doi_starts_with:10.48550/arxiv.'+value:'arxiv:'+value)
     else if(arxiv) filter.push('doi_starts_with:10.48550/arxiv.')
     if(type==='openalex'||type==='pmid') filter.push(type+':'+value)
     if(type==='pmcid') filter.push('pmcid:PMC'+value)
@@ -144,7 +144,7 @@ export function openAlexClient(request:Transport, useCursor:boolean) {
     const id = raw.trim().replace(/^https?:\/\/(?:www\.)?arxiv\.org\/(?:abs|pdf)\//i,'')
       .replace(/^(?:pmh:oai:arxiv\.org:|arxiv:|10\.48550\/arxiv\.)/i,'')
       .split(/[?#]/)[0].replace(/\.pdf$/i,'').replace(/v\d+$/i,'')
-    if (/^(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z-]+)?\/\d{7})$/i.test(id)) return id
+    if (arxivRE.test(id) && !arxivPrefix(id) && !/v\d+$/i.test(id)) return id
   }
 
   async function arxiv(i: Query): Promise<Page> {
@@ -152,8 +152,8 @@ export function openAlexClient(request:Transport, useCursor:boolean) {
     // DOI and work type often replace the preprint's. Match repository copies.
     const {type,value} = i.key
     const filters = ['locations.source.id:'+repository]
-    const exact = type==='arxiv' || type==='doi' && /^10\.48550\/arxiv\./i.test(value) ? accession(value) : undefined
-    const prefix = type==='arxiv' && i.suggest && !exact && /^(?:\d{4}\.\d{1,3}|[a-z-]+(?:\.[a-z-]+)?\/\d{2,6})$/i.test(value)
+    const prefix = type==='arxiv' && i.suggest && arxivPrefix(value)
+    const exact = !prefix && (type==='arxiv' || type==='doi' && /^10\.48550\/arxiv\./i.test(value)) ? accession(value) : undefined
     if (exact) filters.push('arxiv:'+exact)
     else if(prefix) filters.push('doi_starts_with:10.48550/arxiv.'+value)
     else if (type==='doi' && !/[,|]/.test(value)) filters.push((i.suggest?'doi_starts_with:':'doi:')+value)

@@ -39,6 +39,8 @@ To provision one local administrator, **before opening registration** pipe one J
 ## Find and read
 
 - Type part of a title, author, ISBN, DOI, PubMed ID, Open Library ID, OpenAlex ID or arXiv ID. Try `arXiv:1706.03762`, `9780374275631` or `10.1038/171737a0`.
+- Choose a matching identifier from the suggestions to search for the full number in the catalog or on your bookshelf. Try `arXiv:1810.0480`, `PMID:26918` or `PMC1182`. The list depends on available metadata, and some sources require the full number. A [modern arXiv ID](https://info.arxiv.org/help/arxiv_identifier.html) has five digits after the period from January 2015 onward.
+- In Open Library, try `OL27740089` and select the work (W) or edition (M) you want. You can also enter a numeric Library of Congress Control Number like `LCCN:2011027143`. A confirmed edition opens its own source page. Open Library groups metadata by work, so check the edition page for specific publication details. The bookshelf keeps one entry per Open Library work.
 - Enter either `1-936126-46-X` or `9781936126460` to find the same textbook. Suggestions accept prefixes. A submitted ISBN matches a complete catalog number or its check-digit-verified equivalent. ISBNs beginning with 979 have no ten-digit equivalent. Results retain the source’s number.
 - Enter `OCLC:1258396827` or paste a WorldCat record link to find a cataloged control number. Include the OCLC prefix to distinguish it from an ISBN. A directory search can return several editions with the same control number. Publisher and subject filters accept separated words, so `Cambridge Press` also finds Cambridge University Press.
 - Choose a category and refine by provider, language, year range, author, subject, publisher, access or PDF availability. Results reflect source metadata, which can be incomplete or misclassified. Browse across catalogs or choose a source. Use the page box to jump directly to any part of an indexed collection. The displayed source count can include overlapping editions and records later removed by filters.
@@ -153,4 +155,4 @@ For hosted builds see [the Worker instructions](extras/site/README.md). The opti
 
 The source code is available under the [MIT License](LICENSE). American Business Capital Group, Inc. retains its name, badge and brand rights. Replace branding when distributing an independent service. Fonts, model weights, linked publications and datasets retain their own licenses. The app includes no full-text archive, production records, administrator credentials or model weights.
 
-The Library of Alexandria v1.18 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved
+The Library of Alexandria v1.19 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved

@@ -144,6 +144,12 @@ try {
   assert.ok(otherIsbn.items[0].identifiers.includes('9781805119197'))
   assert.equal((await post('search',{source:directory.source,q:'978',suggest:true})).items.filter(w=>w.id==='doab:188206').length,1)
   console.log('Passed Worker supplemental ISBNs, suggestions, filtered totals and OCLC separation.')
+  for(const [q,label] of [['OL123456','Open Library'],['arXiv:1810.0480','arXiv']]){
+    const incomplete=await post('search',{q})
+    assert.deepEqual(incomplete.items,[])
+    assert.ok(incomplete.warnings[0]?.includes(label))
+  }
+  console.log('Passed Worker incomplete edition and arXiv number checks.')
   assert.equal((await readBook('0'.repeat(64))).status,404)
   assert.equal((await readBook(held.copy.sha256)).status,404)
   assert.equal((await post('coverage')).copies,1)

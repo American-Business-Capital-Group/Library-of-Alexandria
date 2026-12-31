@@ -22,7 +22,7 @@ const otl = 'https://open.umn.edu/opentextbooks/textbooks'
 import {row,list,rows,plain,strings,norm,words,digitYear,languages,language,httpsUrl,lookup,matches,localMatch,doiOf,rank,isbnRE,arxivRE,empty, type Query, type Page, type Row} from '../src/query.js'
 import {matchesLive,openAlexClient} from '../src/openalex.js'
 import {findIsbn,isbnTerms,normalizeIsbn} from '../src/isbn.js'
-import {oclcNumber,titleIndex} from '../src/query.js'
+import {arxivPrefix,oclcNumber,titleIndex} from '../src/query.js'
 
 function book(key:string, isbn:string, title:string, author:string, year:number, publisher:string, subjects:string[],open=false):Work {
   return { id:'ol:'+key, title, authors:[author], year, publisher, subjects, isbn, identifiers:[key],
@@ -91,8 +91,13 @@ async function openLibrary(i:Query):Promise<Page> {
     if(!parts.length)return empty
     clauses.push(parts.length===1?parts[0]:'('+parts.join(' OR ')+')')
   }
-  else if(type==='olid') clauses.push(value.endsWith('W')?'key:/works/'+value:'edition_key:'+value)
-  else if(type==='lccn' || type==='oclc') clauses.push(type+':'+value+(type==='oclc' && i.suggest?'*':''))
+  else if(type==='olid'){
+    if(value.endsWith('W'))clauses.push('key:/works/'+value)
+    else if(value.endsWith('M'))clauses.push('edition_key:'+value)
+    else if(i.suggest)clauses.push('(key:/works/'+value+'* OR edition_key:'+value+'*)')
+    else return empty
+  }
+  else if(type==='lccn' || type==='oclc') clauses.push(type+':'+value+(i.suggest?'*':''))
   else if(type==='text' && words(i.q)) clauses.push(i.suggest ? 'title:('+words(i.q)+'*)' : '('+words(i.q)+')')
   if(i.kind==='textbook') clauses.push('subject:textbooks')
   if(i.author) clauses.push('author:('+words(i.author)+')')
@@ -105,16 +110,25 @@ async function openLibrary(i:Query):Promise<Page> {
   if(type==='text') clauses.push('-subject:fiction')
   const size=i.suggest?10:20
   const params:Record<string,string> = {
-    q:clauses.join(' AND '),fields:'key,title,author_name,subject,first_publish_year,publisher,language,isbn,ebook_access,cover_i,oclc,lccn',
+    q:clauses.join(' AND '),fields:'key,title,author_name,subject,first_publish_year,publisher,language,isbn,ebook_access,cover_i,oclc,lccn'+
+      (type==='olid' && !value.endsWith('W')?',edition_key':''),
     page:String(i.page),limit:String(size),lang:i.language||'en'
   }
   if(i.sort==='newest' || i.sort==='oldest') params.sort=i.sort==='newest'?'new':'old'
   const data=await request('https://openlibrary.org/search.json',params,i)
   const items:Work[]=[]
   for(const r of rows(data.docs)) {
-    const key = plain(r.key).match(/^\/works\/(OL\d+[WM])$/)?.[1]
+    const key = plain(r.key).match(/^\/works\/(OL\d+W)$/)?.[1]
     const title = plain(r.title,1000)
     if(!key || !title) continue
+    // The search API returns works even when filtered by an edition. Only
+    // link an edition if the work actually lists it, keeping its stable shelf ID.
+    let edition:string|undefined
+    if(type==='olid' && key!==value && !(i.suggest && key.startsWith(value))){
+      edition=strings(r.edition_key).find(code=>/^OL\d+M$/.test(code) &&
+        (i.suggest?code.startsWith(value):code===value))
+      if(!edition)continue
+    }
     const tags=strings(r.subject)
     if(tags.some(s=>imaginative.test(s.replace(/non[- ]fiction/ig,''))) || /:\s*a novel\b/i.test(title)) continue
     const textbook = tags.some(s=>educational.test(s))
@@ -126,13 +140,20 @@ async function openLibrary(i:Query):Promise<Page> {
     const langs=strings(r.language).map(language).filter(Boolean)
     const numbers=list(r.oclc).map(x=>typeof x==='string' || Number.isSafeInteger(x) ? String(x).trim() : '')
       .map(x=>oclcNumber(/^\d+$/.test(x)?'OCLC:'+x:x)).filter((x):x is string=>!!x)
-    const selected=type==='oclc'?numbers.find(n=>i.suggest?n.startsWith(value):n===value):undefined
-    if(type==='oclc' && !selected)continue
-    const oclcs=selected?[selected,...numbers.filter(n=>n!==selected)]:numbers
-    const identifiers=[key,...(type==='olid' && value!==key?[value]:[]), ...oclcs.slice(0,2).map(x=>'OCLC:'+x),...strings(r.lccn).slice(0,2).map(x=>'LCCN:'+x),...isbns.filter(x=>x!==isbn)]
+    const controls=(name:string,codes:string[])=>{
+      const unique=[...new Set(codes)]
+      if(type!==name)return unique.slice(0,2)
+      const id=unique.find(n=>n===value) || (i.suggest && unique.find(n=>/^\d+$/.test(n) && n.startsWith(value)))
+      return id?[id,...unique.filter(n=>n!==id)].slice(0,2):[]
+    }
+    const oclcs=controls('oclc',numbers)
+    const lccns=controls('lccn',strings(r.lccn))
+    if((type==='oclc' && !oclcs.length) || (type==='lccn' && !lccns.length))continue
+    const identifiers=[key,...(edition?[edition]:[]),...oclcs.map(x=>'OCLC:'+x),...lccns.map(x=>'LCCN:'+x),...isbns.filter(x=>x!==isbn)]
     items.push({id:'ol:'+key,kind:textbook?'textbook':'nonfiction',title,authors:strings(r.author_name).slice(0,60),
       year:digitYear(r.first_publish_year), publisher:publishers.find(s=>i.publisher && norm(s).includes(norm(i.publisher))) || publishers[0],
-      source:OL,url:'https://openlibrary.org/'+(key.endsWith('W')?'works/':'books/')+key,open:r.ebook_access==='public',
+      source:OL,url:'https://openlibrary.org/'+(edition?'books/'+edition:'works/'+key),open:r.ebook_access==='public',
+      description:edition?'Open Library groups publication details across editions. Follow the source link to check edition '+edition+'.':undefined,
       isbn,identifiers:identifiers.slice(0,40),language:langs.includes(i.language||'en')?i.language||'en':langs[0],
       subjects:tags.filter(s=>!s.includes(':') && !s.includes('->')).slice(0,80),
       cover:typeof r.cover_i==='number' && r.cover_i>0?'https://covers.openlibrary.org/b/id/'+r.cover_i+'-M.jpg':undefined})
@@ -245,6 +266,12 @@ function sources(i:Query) {
 export async function search(input:SearchInput, browser=false):Promise<Results>{
   const q=input.q.trim()
   const i:Query={...input,q,page:input.suggest?1:input.page||1,key:lookup(q,!!input.suggest)}
+  if(i.source!==titleIndex && i.key.type==='olid' && !i.suggest && !/[WM]$/.test(i.key.value)){
+    return {items:[],warnings:['Enter an Open Library ID ending in W (work) or M (edition), or choose a suggestion.'],more:false}
+  }
+  if(i.source!==titleIndex && i.key.type==='arxiv' && !i.suggest && arxivPrefix(i.key.value)){
+    return {items:[],warnings:['Enter the full arXiv number or choose a suggestion. Numbers from January 2015 onward have five digits after the period.'],more:false}
+  }
   if(i.source!==titleIndex && i.key.type==='isbn' && !i.suggest && !isbnRE.test(i.key.value)){
     return {items:[],warnings:['Enter a complete ISBN-10 or ISBN-13, or choose a suggestion.'],more:false}
   }
