@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto'
 import { build as bundle } from 'esbuild'
 import { build as vite } from 'vite'
 import react from '@vitejs/plugin-react'
+import {clientBuild} from '../../scripts/client-build.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, '../..')
@@ -35,7 +36,7 @@ async function clientAssets() {
   }
   const result = await vite({
     root, configFile: false, plugins: [react()], envDir: false,
-    build: { target: ['es2022','safari16'], write: false, copyPublicDir: false, sourcemap: false },
+    build: { ...clientBuild, write: false, copyPublicDir: false, sourcemap: false },
   })
   for (const output of result.output) {
     add(output.fileName, output.type === 'chunk' ? output.code : output.source)

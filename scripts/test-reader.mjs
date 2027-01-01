@@ -3,9 +3,22 @@ import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {createRequire} from 'node:module'
 import {readFileSync as read} from 'node:fs'
+import {build} from 'vite'
 const {chromium}=createRequire(import.meta.url)('playwright-core')
 const origin='https://library.invalid'
 const headers=Object.fromEntries(JSON.parse(read('vercel.json')).headers[0].headers.map(h=>[h.key,h.value]))
+
+// Simulate a tab opened before a release. Only its HTML and main script
+// survive. The first click on Read must use the current dist assets.
+const {output}=await build({
+  envDir:false,logLevel:'error',build:{write:false,copyPublicDir:false},
+  plugins:[{name:'previous-tab',transform(code,id){
+    if(id.endsWith('/src/main.tsx'))return code+'\ndocument.documentElement.dataset.tab="previous"'
+  }}],
+})
+const oldMain=output.find(file=>file.type==='chunk' && file.isEntry)
+const oldHtml=output.find(file=>file.fileName==='index.html')
+assert(!read('dist/index.html','utf8').includes(oldMain.fileName))
 
 // Omit the file identifier so the worker has to calculate a fingerprint.
 function twoPages(){
@@ -89,8 +102,12 @@ try{
     }
     const notes=page.getByLabel('Private notes')
     try{
+      await page.route(origin+'/library',route=>route.fulfill({body:oldHtml.source,contentType:'text/html',headers}),{times:1})
+      await page.route(origin+'/'+oldMain.fileName,route=>route.fulfill({body:oldMain.code,contentType:'text/javascript',headers}),{times:1})
       await page.goto(origin+'/library')
       await button(/^Details for/).click()
+      assert.equal(await page.locator('html').getAttribute('data-tab'),'previous')
+      assert.equal(workers,0)
       await button('Read library PDF').click()
       const canvas=page.locator('.la-reader-page canvas')
       await canvas.waitFor()
@@ -105,6 +122,30 @@ try{
       await button('Close reader').click()
       await button('Resume page 2').click()
       await page.getByLabel('Bookmarked pages').waitFor()
+
+      // A missing main script leaves a working link to this same route.
+      // A missing engine must never reload the tab or erase an unsaved edit.
+      const retry=await context.newPage()
+      const miss=route=>route.fulfill({status:404,body:'Not found'})
+      await retry.route('**/assets/index-*.js',miss,{times:1})
+      await retry.goto(origin+'/library')
+      const reload=retry.getByRole('link',{name:'Reload this page'})
+      await reload.click()
+      await button(/^Details for/,retry).click()
+      assert.equal(retry.url(),origin+'/library')
+      assert.equal(await retry.locator('#library-recovery').count(),0)
+      const draft=retry.getByLabel('Private notes')
+      await draft.fill('Unsent during update')
+      await retry.route('**/assets/pdfEngine-*.js',miss)
+      await button('Resume page 2',retry).click()
+      const fallback=retry.locator('.la-reader-page')
+      await fallback.getByText(/reader could not start/).waitFor()
+      assert.equal(await fallback.getByRole('link',{name:'Open PDF'}).getAttribute('href'),'/library/files/'+sha256+'.pdf#page=2')
+      await button('Close reader',retry).click()
+      assert.equal(await draft.inputValue(),'Unsent during update')
+      await retry.close()
+      console.log(width,'old tab opened current PDF reader, startup retry and missing engine retained page and draft')
+
       await button('Clear progress').click()
       await checkPrompt()
       await page.keyboard.press('ArrowLeft')

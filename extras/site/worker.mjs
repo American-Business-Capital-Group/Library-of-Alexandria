@@ -63,7 +63,9 @@ export default {
 
     if (!['GET','HEAD'].includes(request.method)) return reply(null, 405, { Allow: 'GET, HEAD' })
     const name = path === '/' || /^\/(sign-in|create-account|library|about|download)\/?$/.test(path) ? '/index.html' : path
-    if (!Object.hasOwn(assets, name)) return reply('Not found', 404)
+    // A different release may serve the HTML and the very next asset
+    // request. Never let a temporary miss outlive the rollout in a cache.
+    if (!Object.hasOwn(assets, name)) return reply('Not found', 404, {'Cache-Control':'no-store'})
     const [mime, data, etag] = assets[name]
     if (mime === 'video/mp4' || mime === 'application/zip') return rangedAsset(request, name, mime, data, etag)
     const body = mime.includes('charset=utf-8') ? data : Buffer.from(data, 'base64')

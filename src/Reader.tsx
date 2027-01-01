@@ -165,7 +165,7 @@ function Reader({title,copy,url,page,saved,remember,reset,persistent,close}:Edit
   const query=useRef<HTMLInputElement>(null)
   const scan=useRef<AbortController | undefined>(undefined)
   const [book,setBook]=useState<PDFDocumentProxy>()
-  const [loadError,setLoadError]=useState(false)
+  const [loadError,setLoadError]=useState<'reader'|'edition'>()
   const [zoom,setZoom]=useState(100)
   const [plain,setPlain]=useState(false)
   const [finding,setFinding]=useState(false)
@@ -182,9 +182,10 @@ function Reader({title,copy,url,page,saved,remember,reset,persistent,close}:Edit
     let active=true
     let task:PDFDocumentLoadingTask|undefined
     async function load(){
-      const {openBook}=await import('./pdfEngine')
+      const engine=await import('./pdfEngine').catch(()=>undefined)
       if(!active)return
-      task=openBook(url)
+      if(!engine){setLoadError('reader');return}
+      task=engine.openBook(url)
       const pdf=await task.promise
       if(pdf.numPages!==copy.pages)throw Error('Wrong edition')
       if(active)setBook(pdf)
@@ -192,7 +193,7 @@ function Reader({title,copy,url,page,saved,remember,reset,persistent,close}:Edit
     load().catch(e=>{
       if(!active)return
       if(e?.status===401)window.dispatchEvent(new Event('expired'))
-      else setLoadError(true)
+      else setLoadError('edition')
     })
     return ()=>{
       active=false
@@ -301,7 +302,9 @@ function Reader({title,copy,url,page,saved,remember,reset,persistent,close}:Edit
     </form>}
     <Page key={page+'-'+zoom+'-'+plain} doc={book} {...{page,zoom,textMode:plain,term}}/>
     </>:<div className="la-reader-page">
-      <p role="status">{loadError?'The reader could not load this edition. Open the original PDF to read it in your browser.':'Opening book…'}</p>
+      <p role="status">{loadError==='reader'
+        ?'The reader could not start. Open the PDF in a new tab, or close the reader, save any notes and reload this page.'
+        :loadError?'The reader could not load this edition. Open the original PDF to read it in your browser.':'Opening book…'}</p>
       {loadError && <a className="la-btn" href={url+'#page='+page} target="_blank" rel="noreferrer">Open PDF <ExternalLink /></a>}
     </div>}
     <footer>

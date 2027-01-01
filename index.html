@@ -7,6 +7,22 @@
  <meta name="description" content="Find nonfiction books, open textbooks and academic papers. Keep a personal bookshelf and study with local AI.">
  <link rel="icon" href="/badge.png" type="image/png"><link rel="apple-touch-icon" href="/badge.png">
  <link rel="manifest" href="/app.webmanifest">
+ <style>
+  @keyframes library-delay { from { visibility:hidden } to { visibility:visible } }
+  #library-recovery { animation:library-delay 4s step-end; margin:16vh auto; max-width:30rem; padding:1.5rem; color:#0b1f4a; font:1rem/1.6 system-ui,sans-serif; text-align:center }
+  #library-recovery h1 { font:1.65rem Georgia,serif }
+  #library-recovery a { color:inherit; font-weight:600; text-underline-offset:.25em }
+ </style>
 </head>
-<body style="margin:0;background:#faf6ec"><div id="root"></div><script type="module" src="/src/main.tsx"></script></body>
+<body style="margin:0;background:#faf6ec">
+ <div id="root">
+  <main id="library-recovery">
+   <h1>The Library of Alexandria</h1>
+   <p>If the library is taking too long to open, check your connection and try again.</p>
+   <noscript><p>Enable JavaScript to use the library.</p></noscript>
+   <a href="">Reload this page</a>
+  </main>
+ </div>
+ <script type="module" src="/src/main.tsx"></script>
+</body>
 </html>

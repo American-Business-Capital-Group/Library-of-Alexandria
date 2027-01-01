@@ -11,6 +11,7 @@ const downloads = ['Mac','Windows'].map(platform => '/downloads/The-Library-of-A
 const archive = Buffer.from('504b0506000000000000000000000000000000000000','hex')
 const source = await bundleWorker({
   '/index.html': ['text/html; charset=utf-8', shell],
+  '/assets/pdfEngine-active.js': ['text/javascript; charset=utf-8','export const active=true'],
   '/alexandria.mp4': ['video/mp4', clip.toString('base64'), '"version-1"'],
   '/alexandria.jpg': ['image/jpeg', 'AQID'],
   ...Object.fromEntries(downloads.map(path=>[path,['application/zip',archive.toString('base64'),'"archive-1"']])),
@@ -35,6 +36,20 @@ test('Worker and Vercel serve only the specified page routes', async () => {
   }
   assert.equal((await request('/api/desk',{},'POST')).status,503)
   assert.equal((await request('/alexandria.jpg')).headers.get('content-type'),'image/jpeg')
+})
+
+test('missing release assets can be retried while published scripts remain immutable',async()=>{
+  for(const path of ['/assets/index-retired.js','/assets/pdfEngine-next.js','/assets/index-next.css']){
+    for(const method of ['GET','HEAD']){
+      const response=await request(path,{},method)
+      assert.equal(response.status,404)
+      assert.equal(response.headers.get('cache-control'),'no-store')
+    }
+  }
+  const script=await request('/assets/pdfEngine-active.js')
+  assert.equal(script.status,200)
+  assert.match(script.headers.get('cache-control')||'',/immutable/)
+  assert.equal((await request('/library')).headers.get('cache-control'),'private, no-cache')
 })
 
 test('Mac and Windows downloads are named ZIP attachments with resumable transfers', async () => {

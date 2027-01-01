@@ -2,6 +2,7 @@ import {existsSync} from 'node:fs'
 import {resolve} from 'node:path'
 import {defineConfig, type Connect} from 'vite'
 import react from '@vitejs/plugin-react'
+import {clientBuild} from './scripts/client-build.ts'
 
 // Restrict HTML fallbacks to application pages. Missing media must remain a 404.
 function pages(middlewares:Connect.Server,assetDir:string){
@@ -19,7 +20,7 @@ function pages(middlewares:Connect.Server,assetDir:string){
 }
 export default defineConfig({
   appType:'mpa',
-  build:{target:['es2022','safari16']},
+  build:clientBuild,
   plugins:[react(),{
     name:'library-pages',
     configureServer({middlewares,config}){pages(middlewares,config.publicDir)},
