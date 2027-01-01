@@ -106,6 +106,18 @@ try {
   await post('search',{q:link,source:'OpenAlex title index'},400)
   await post('search',{q:'x'.repeat(161)},400)
   console.log('Passed Worker exact textbook links, long URLs, source isolation and query limits.')
+  const article={id:'doi:10.1000/sample',kind:'paper',source:'OpenAlex',authors:['A Reader'],title:'Sample article',
+    doi:'10.1000/sample',url:'https://doi.org/10.1000/sample',subjects:[],open:false,identifiers:['W999','PMC123','PMID:999'],
+    pmcUrl:'https://pmc.ncbi.nlm.nih.gov/articles/PMC123/'}
+  for(const change of [{kind:'textbook'},{identifiers:['PMC124']},{identifiers:['PMC123','PMC124']},{pmcUrl:article.pmcUrl+'pdf/'},
+    {pmcUrl:'https://pmc.ncbi.nlm.nih.gov.example.org/articles/PMC123/'}]){
+    await post('save',{...original,work:{...article,...change}},400)
+  }
+  const savedPaper=(await post('save',{...original,work:article})).entries[0]
+  assert.deepEqual(savedPaper.work,article)
+  assert.deepEqual((await post('session')).entries,[savedPaper])
+  assert.deepEqual((await post('remove',{member:profile.email,id:article.id,revision:savedPaper.revision})).entries,[])
+  console.log('Passed Worker PMC link validation and paper shelf round trip.')
   // Test real language bindings (including the largest set) on synthetic
   // catalog data in the isolated database. Keep dotted handles separate.
   await DB.prepare("INSERT INTO doab_books(handle,title,isbn) VALUES ('98693.3','Test A','9788024654751'),('188231','Test B','9781805832744'),('71541.2','Test C','9791280325013')").run()

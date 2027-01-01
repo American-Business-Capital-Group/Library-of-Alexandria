@@ -3,6 +3,7 @@ import {contributorNames} from './credits.js'
 import {findIsbn, isbnRE, normalizeIsbn} from './isbn.js'
 import {languages, shortCodes} from './languages.js'
 import {textbookLink} from './textbook-links.js'
+import {mergePaper} from './paper.js'
 const OL = 'Open Library'
 export const titleIndex = 'OpenAlex title index'
 const arxivRE = /^(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z-]+)?\/\d{7})(?:v\d+)?$/i
@@ -214,13 +215,21 @@ function rank(items:Work[],i:Query,distinctEditions=false) {
     if(title.includes(term)) return 2
     return term.split(' ').every(t=>title.includes(t))?1:0
   }
+  const papers=new Map<string,Work>()
+  if(!distinctEditions)for(const work of items){
+    if(work.kind!=='paper' || (i.source && i.source!==work.source))continue
+    const prior=papers.get(work.id)
+    papers.set(work.id,prior?mergePaper(prior,work):work)
+  }
   const works=distinctEditions ? items.slice() : items.filter(w=>{
     const keys=[w.id,...(w.isbn?['isbn:'+w.isbn]:[]),...(w.doi?['doi:'+w.doi.toLowerCase()]:[])]
-    if(w.title.length>=16 && w.authors[0]) keys.push(norm(w.title)+'|'+norm(w.authors[0])+'|'+(w.year||''))
+    // A journal article and a preprint may share wording, byline and
+    // year while their DOIs and available versions are different.
+    if(w.kind!=='paper' && w.title.length>=16 && w.authors[0]) keys.push(norm(w.title)+'|'+norm(w.authors[0])+'|'+(w.year||''))
     if(keys.some(k=>seen.has(k))) return false
     keys.forEach(k=>seen.add(k))
     return true
-  })
+  }).map(w=>w.kind==='paper'?papers.get(w.id)??w:w)
   if(i.sort==='title') return works.sort((a,b)=>a.title.localeCompare(b.title))
   if(i.sort==='newest') return works.sort((a,b)=>(b.year??0)-(a.year??0))
   if(i.sort==='oldest') return works.sort((a,b)=>(a.year??Infinity)-(b.year??Infinity))

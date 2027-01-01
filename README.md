@@ -41,6 +41,7 @@ To provision one local administrator, **before opening registration** pipe one J
 ## Find and read
 
 - Type part of a title, author, ISBN, DOI, PubMed ID, Open Library ID, OpenAlex ID or arXiv ID. Try `arXiv:1706.03762`, `9780374275631` or `10.1038/171737a0`.
+- In **Academic papers**, search all sources for a paper to see reading links from matching records. **Read in PMC** opens a PubMed Central article. **arXiv PDF** opens the repository version, which may differ from the published article. The library keeps the original citation and saves matching identifiers with the paper. A PMCID alone cannot confirm that the article is available to read.
 - Choose a matching identifier from the suggestions to search for the full number in the catalog or on your bookshelf. Try `arXiv:1810.0480`, `PMID:26918` or `PMC1182`. The list depends on available metadata, and some sources require the full number. A [modern arXiv ID](https://info.arxiv.org/help/arxiv_identifier.html) has five digits after the period from January 2015 onward.
 - In Open Library, try `OL27740089` and select the work (W) or edition (M) you want. You can also enter a numeric Library of Congress Control Number like `LCCN:2011027143`. A confirmed edition opens its own source page. Open Library groups metadata by work, so check the edition page for specific publication details. The bookshelf keeps one entry per Open Library work.
 - Enter either `1-936126-46-X` or `9781936126460` to find the same textbook. Suggestions accept prefixes. A submitted ISBN matches a complete catalog number or its check-digit-verified equivalent. ISBNs beginning with 979 have no ten-digit equivalent. Results retain the source’s number.
@@ -168,4 +169,4 @@ For hosted builds see [the Worker instructions](extras/site/README.md). The opti
 
 The source code is available under the [MIT License](LICENSE). American Business Capital Group, Inc. retains its name, badge and brand rights. Replace branding when distributing an independent service. Fonts, model weights, linked publications and datasets retain their own licenses. The app includes no full-text archive, production records, administrator credentials or model weights.
 
-The Library of Alexandria v1.24 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved
+The Library of Alexandria v1.25 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved

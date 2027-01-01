@@ -1,5 +1,6 @@
 export type Kind = 'nonfiction'|'textbook'|'paper'
 export interface Work {
+ pmcUrl?:string
  contributors?:{authors:string[];editors:string[]}
  copy?:{sha256:string;bytes:number;pages:number;license:string;licenseUrl:string;credit:string;original?:string}
  id:string; title:string; authors:string[]; kind:Kind; year?:number; publisher?:string;

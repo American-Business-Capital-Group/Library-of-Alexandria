@@ -16,6 +16,7 @@ import {ConfirmAction} from './ConfirmAction'
 import {indexShelf, searchShelf, type ShelfDraft} from './shelf'
 import {lookup, norm, suggestedIdentifier, titleIndex} from './query'
 import {textbookLink} from './textbook-links'
+import {mergePaper, pmcArticle} from './paper'
 import {languageNames as languages} from './languages'
 import {Collections,type Coverage} from './Collections'
 import './library.css'
@@ -199,6 +200,7 @@ function Details({ member, work, saved, recovery, onDraft, save, remove, ask, cl
     onDraft(dirty ? {member, work, base, notes, status} : undefined)
   }, [onDraft, dirty, member, work, base, notes, status])
   const {authors, editors} = credits(work)
+  const pmc = pmcArticle(work)
   const identifiers = Array.from(new Set(work.identifiers)).filter(n => n !== work.doi && n !== work.isbn)
   const properties = [
     ['Publisher', work.publisher], ['Year', work.year],
@@ -242,6 +244,7 @@ function Details({ member, work, saved, recovery, onDraft, save, remove, ask, cl
         if (dialog.current) close()
       } else {
         const submitted = { ...(base ?? initialEntry(work)), notes, status }
+        if (base) submitted.work = mergePaper(base.work, work)
         const entries = await save(submitted)
         setBase(entries.find(item => item.work.id === submitted.work.id))
         setMatchingIds(undefined)
@@ -281,8 +284,9 @@ function Details({ member, work, saved, recovery, onDraft, save, remove, ask, cl
           </> : authors.length > 0 && <p>{authors.join(', ')}</p>}
           <div className="la-controls">
             {work.copy && <ReaderEntry member={member} title={work.title} copy={work.copy} />}
-            {external(work.url) && <a className="la-btn la-primary" href={external(work.url)} target="_blank" rel="noopener noreferrer">{!work.copy && !work.url.startsWith('https://openalex.org/') && (work.open || work.source==='PubMed Central') ? 'Read online' : 'View source'} <ExternalLink /></a>}
-            {!work.copy && external(work.pdf) && work.pdf !== work.url && <a className="la-btn" href={external(work.pdf)} target="_blank" rel="noopener noreferrer">Open PDF <ExternalLink /></a>}
+            {pmc && <a className="la-btn la-primary" href={pmc} target="_blank" rel="noopener noreferrer">Read in PMC <ExternalLink /></a>}
+            {external(work.url) && work.url !== pmc && <a className={pmc ? 'la-btn' : 'la-btn la-primary'} href={external(work.url)} target="_blank" rel="noopener noreferrer">{!pmc && !work.copy && !work.url.startsWith('https://openalex.org/') && work.open ? 'Read online' : 'View source'} <ExternalLink /></a>}
+            {!work.copy && external(work.pdf) && work.pdf !== work.url && <a className="la-btn" href={external(work.pdf)} target="_blank" rel="noopener noreferrer">{work.pdf?.startsWith('https://arxiv.org/pdf/') ? 'arXiv PDF' : 'Open PDF'} <ExternalLink /></a>}
           </div>
         </div>
       </div>
@@ -401,6 +405,11 @@ function Catalog({ member, shelf, entries, recovery, onDraft, save, remove, ask 
   const saved = useMemo(() => indexShelf(entries), [entries])
   const params = useMemo(() => ({ kind, ...filters, q: query, page, sort, cursors:bookmarks.current.get(page) }), [kind, filters, query, page, sort])
   const shown = useMemo(() => shelf ? searchShelf(entries, params) : results.items, [shelf, entries, params, results])
+  // A suggestion opens before the full provider search returns. Add an
+  // exact match's links without remounting the dialog or resetting a draft.
+  const selected = useMemo(() => detail?.kind === 'paper' && !shelf && !filters.source
+    ? mergePaper(detail, results.items.find(item => item.id === detail.id))
+    : detail, [detail, shelf, filters.source, results.items])
 
   useEffect(() => {
     if (shelf) return
@@ -702,7 +711,7 @@ function Catalog({ member, shelf, entries, recovery, onDraft, save, remove, ask 
         })}
       </div>}
     {pager}
-    {detail && <Details key={detail.id} member={member} work={detail} saved={saved} save={save} remove={remove}
+    {selected && <Details key={selected.id} member={member} work={selected} saved={saved} save={save} remove={remove}
       recovery={recovery} onDraft={onDraft} ask={ask} close={() => {onDraft(); setDetail(undefined)}} />}
   </div>
 }

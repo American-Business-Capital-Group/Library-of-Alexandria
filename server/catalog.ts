@@ -25,6 +25,7 @@ import {matchesLive,openAlexClient} from '../src/openalex.js'
 import {findIsbn,isbnTerms,normalizeIsbn} from '../src/isbn.js'
 import {arxivPrefix,oclcNumber,titleIndex} from '../src/query.js'
 import {textbookQuery,unknownTextbook} from '../src/textbook-links.js'
+import {mergePaper} from '../src/paper.js'
 
 function book(key:string, isbn:string, title:string, author:string, year:number, publisher:string, subjects:string[],open=false):Work {
   return { id:'ol:'+key, title, authors:[author], year, publisher, subjects, isbn, identifiers:[key],
@@ -67,6 +68,14 @@ const picks:Work[] = [
   textbook(61,'college-physics','9781951693602','College Physics',['Paul Peter Urone','Roger Hinrichs'],2022,'OpenStax',['Physics','Science']),
   paper('W2752617332','10.1016/0304-405x(76)90026-x','Theory of the firm: Managerial behavior, agency costs and ownership structure',['Michael C. Jensen','William H. Meckling'],1976,'Journal of Financial Economics',['Finance','Economics','Corporate governance'],[]),
 ]
+
+// A provider outage can leave just the OpenAlex page of a paper whose
+// repository link sits on a different saved page. Index the shipped rows
+// once. Only mixed searches use this, and only on the static rows themselves.
+const snapshotPapers=new Map<string,Work>()
+for(const work of [...picks,...Object.values(opening).flatMap(pages=>pages.flatMap(page=>page.items))]){
+  if(work.kind==='paper')snapshotPapers.set(work.id,mergePaper(work,snapshotPapers.get(work.id)))
+}
 
 // Only these fixed catalog endpoints receive search terms. Never fetch publisher URLs.
 async function request(base:string,params:Record<string,string>,i:Query):Promise<Row> {
@@ -292,9 +301,10 @@ export async function search(request:SearchInput, browser=false,pdfs?:PdfIndex):
   // PDF filter without an external link. Keep every other facet in force.
   const withoutPdf={...i,pdf:false}
   const qualifies=(w:Work)=>matches(w,i.pdf && (w.source===DOAB || w.source===OTL) && pdfs?.ids.has(w.id) ? withoutPdf : i)
-  const local=(!q || i.source===OTL || i.source===STAX || i.key.type==='otl'?[]:picks).filter(w=>qualifies(w) && localMatch(w,i))
+  const offline=(work:Work)=>i.source || work.kind!=='paper' ? work : mergePaper(work,snapshotPapers.get(work.id))
+  const local=(!q || i.source===OTL || i.source===STAX || i.key.type==='otl'?[]:picks).map(offline).filter(w=>qualifies(w) && localMatch(w,i))
   if(i.suggest && q.length<3 && i.source!==OTL && i.source!==STAX){
-    const shortlist=[...local,...Object.values(opening).flatMap(pages=>pages.flatMap(page=>page.items))
+    const shortlist=[...local,...Object.values(opening).flatMap(pages=>pages.flatMap(page=>page.items)).map(offline)
       .filter(w=>qualifies(w) && localMatch(w,i))]
     if(q.length===2 && i.key.type==='text' && (!i.source||i.source===DOAB) && (!i.kind||i.kind==='nonfiction')){
       const directory=await cached(DOAB,i,(query,ids)=>indexedDoab(query,true,ids),pdfs).catch(()=>empty)
@@ -307,7 +317,7 @@ export async function search(request:SearchInput, browser=false,pdfs?:PdfIndex):
   if(i.suggest && ['openalex','isbn','pmid','pmcid','arxiv'].includes(i.key.type)){
     for(const source of [OA,BOOKS,AR,PMC]){
       for(const page of opening[source]||[]){
-        for(const work of page.items){
+        for(const work of page.items.map(offline)){
           if(matches(work,i) && localMatch(work,i))local.push(work)
         }
       }
@@ -321,10 +331,10 @@ export async function search(request:SearchInput, browser=false,pdfs?:PdfIndex):
   const results=await Promise.allSettled(jobs.map(([name,get])=>{
     const snapshot=browse && !i.source && !alexKey() && (!i.sort || i.sort==='relevance') &&
       ![DOAB,OTL,STAX].includes(name) && opening[name]?.[i.page-1]
-    if(snapshot) return snapshot
+    if(snapshot) return {...snapshot,items:snapshot.items.map(offline)}
     if(!browser || (name!==OA && name!==BOOKS && name!==AR)) return cached(name,i,get,name===DOAB || name===OTL ? pdfs : undefined)
     const publicFeed=()=>{
-      const page=rank((opening[name]||[]).flatMap(p=>p.items).filter(w=>matches(w,i) && localMatch(w,i)),i)
+      const page=rank((opening[name]||[]).flatMap(p=>p.items).map(offline).filter(w=>matches(w,i) && localMatch(w,i)),i)
       const offset=(i.page-1)*16
       direct.push({feed:name===AR?'arxiv':name===OA?'papers':'books',
         fallback:page.slice(offset,offset+16),hasMore:page.length>offset+16})
@@ -353,7 +363,7 @@ export async function search(request:SearchInput, browser=false,pdfs?:PdfIndex):
     const name=jobs[n][0]
     if(result.status==='rejected'){
       const reason=result.reason?.message==='429'?' reached its request limit.':' is currently unavailable.'
-      const backup=(opening[name]||[]).flatMap(p=>p.items).filter(w=>qualifies(w) && localMatch(w,i))
+      const backup=(opening[name]||[]).flatMap(p=>p.items).map(offline).filter(w=>qualifies(w) && localMatch(w,i))
       const offset=(i.page-1)*16
       if(i.source || !browse) {
         groups.push(rank(backup,i).slice(offset,offset+16))

@@ -5,6 +5,7 @@ import {read,write,quoteKeys,Conflict} from './store.js'
 import {coverage} from './coverage.js'
 import {catalogForReader,editions,matchBook,withEditions} from './editions.js'
 import {search} from './catalog.js'
+import {pmcArticle} from '../src/paper.js'
 import {titleIndex} from '../src/query.js'
 import {textbookLink,textbookQuery,unknownTextbook} from '../src/textbook-links.js'
 import {models,collections,type Quote,type Entry} from '../src/types.js'
@@ -22,7 +23,8 @@ const cursor=z.string().min(1).max(2048).optional()
 const query=z.object({cursors:z.object({books:cursor,papers:cursor,arxiv:cursor,pmc:cursor,title:cursor}).optional(),q:z.string().trim().max(4096).default(''),direct:z.boolean().optional(),kind:kind.optional(),source:opt,language:opt,author:opt,publisher:opt,subject:opt,yearFrom:year,yearTo:year,open:z.boolean().optional(),pdf:z.boolean().optional(),page:z.number().int().min(1).max(4000000).optional(),suggest:z.boolean().optional(),sort:z.enum(['newest','oldest','title','relevance']).optional()})
   .refine(i=>i.q.length<=160 || (i.source!==titleIndex && !!textbookLink(i.q)))
 const link=z.string().max(4096).url().regex(/^https:\/\//i)
-const book=z.object({id:text(256),title:text(1000),kind,authors:z.array(text(450)).max(60),source:text(),url:link,open:z.boolean(),pdf:link.optional(),cover:link.optional(),year:z.number().int().optional(),language:opt,subjects:z.array(text(400)).max(80),publisher:z.string().max(1000).optional(),isbn:opt,doi:z.string().max(350).optional(),identifiers:z.array(text(500)).max(40).optional(),description:z.string().max(6000).optional()})
+const book=z.object({id:text(256),title:text(1000),kind,authors:z.array(text(450)).max(60),source:text(),url:link,open:z.boolean(),pdf:link.optional(),pmcUrl:link.optional(),cover:link.optional(),year:z.number().int().optional(),language:opt,subjects:z.array(text(400)).max(80),publisher:z.string().max(1000).optional(),isbn:opt,doi:z.string().max(350).optional(),identifiers:z.array(text(500)).max(40).optional(),description:z.string().max(6000).optional()})
+  .refine(w=>!w.pmcUrl || pmcArticle(w)===w.pmcUrl)
 const entry=z.object({work:book,notes:z.string().max(10000),status:z.enum(['Reading','Want to read','Finished']),savedAt:z.string().datetime()})
 const shelfEdit=z.object({member:email.optional(),revision:z.union([z.literal('initial'),z.uuid()]).optional()})
 // Existing shelves need no migration. Only a successful write creates a new
