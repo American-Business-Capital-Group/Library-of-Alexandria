@@ -5,6 +5,7 @@ import {pmc} from './pmc.js'
 import {bookIndex} from './book-index.js'
 import {indexedDoab} from './doab-index.js'
 import {indexedOtl} from './otl-index.js'
+import type {PdfIndex} from './editions.js'
 import {arxiv as arxivWorks} from './arxiv.js'
 import {alexKey} from './catalog-db.js'
 import {opening} from './browse-data.js'
@@ -200,12 +201,14 @@ async function crossref(i:Query):Promise<Page> {
 
 // Share identical in-flight requests and keep a small, short-lived memory cache.
 // No queries or results are written to disk, and failures are never cached.
-const cache=new Map<string,{expires:number; pending:Promise<Page>}>()
+type Provider=(i:Query,pdfs?:PdfIndex)=>Promise<Page>
+const cache=new Map<string,{expires:number; pending:Promise<Page>; pdfs?:PdfIndex}>()
 let lastLibrary = 0
-function cached(source:string,i:Query,get:(q:Query)=>Promise<Page>):Promise<Page> {
+function cached(source:string,i:Query,get:Provider,pdfs?:PdfIndex):Promise<Page> {
   const id=source+JSON.stringify(i)
   const hit=cache.get(id)
-  if(hit && hit.expires>Date.now()) return hit.pending
+  // A change in hosted membership can change page boundaries and totals.
+  if(hit && hit.pdfs===pdfs && hit.expires>Date.now()) return hit.pending
   if(cache.size>=96) cache.delete(cache.keys().next().value!)
   const pending=(async()=>{
     if(source===OL){
@@ -215,17 +218,17 @@ function cached(source:string,i:Query,get:(q:Query)=>Promise<Page>):Promise<Page
       lastLibrary=now+wait
       if(wait) await new Promise(resolve=>setTimeout(resolve,wait))
     }
-    return get(i)
+    return get(i,pdfs)
   })().catch(err=>{cache.delete(id);throw err})
-  cache.set(id,{expires:Date.now()+1000*(i.suggest?30:300),pending})
+  cache.set(id,{expires:Date.now()+1000*(i.suggest?30:300),pending,pdfs})
   return pending
 }
 
 // The first pages use the same provider queries and offsets as live browsing.
 // Only public metadata is stored. No member queries enter the packaged index.
-export const browseProviders:Record<string,(i:Query)=>Promise<Page>> = {
-  [DOAB]:indexedDoab, [BOOKS]:i=>openAlex(i,true), [OTL]:indexedOtl, [STAX]:openStax,
-  [OA]:openAlex, [PMC]:pmc, [AR]:arxivWorks
+export const browseProviders:Record<string,Provider> = {
+  [DOAB]:(i,pdfs)=>indexedDoab(i,false,pdfs), [BOOKS]:i=>openAlex(i,true), [OTL]:(i,pdfs)=>indexedOtl(i,pdfs?.ids), [STAX]:openStax,
+  [OA]:i=>openAlex(i), [PMC]:pmc, [AR]:arxivWorks
 }
 function unfiltered(i:Query) {
   return !i.q && !i.suggest && !i.author && !i.subject && !i.publisher && !i.language &&
@@ -233,7 +236,7 @@ function unfiltered(i:Query) {
 }
 
 function sources(i:Query) {
-  const jobs: Array<[string,(input:Query)=>Promise<Page>]> = []
+  const jobs: Array<[string,Provider]> = []
   const add=(name:string,f=browseProviders[name])=>{
     if(!i.source || i.source===(name===BOOKS?OA:name)) jobs.push([name,f])
   }
@@ -245,7 +248,7 @@ function sources(i:Query) {
       if(broad || i.kind==='nonfiction' || type==='isbn' || type==='doi') add(DOAB)
       // All-tab title suggestions also need the installed directory. Avoid
       // a second remote OpenAlex lookup on installs without this index.
-      else if(type==='text') add(DOAB,query=>indexedDoab(query,true))
+      else if(type==='text') add(DOAB,(query,pdfs)=>indexedDoab(query,true,pdfs))
       if(broad || i.kind==='nonfiction' || type!=='text') add(BOOKS)
     }
     if(i.kind!=='nonfiction' && ['text','isbn','otl'].includes(type)){
@@ -263,7 +266,7 @@ function sources(i:Query) {
   return jobs
 }
 
-export async function search(input:SearchInput, browser=false):Promise<Results>{
+export async function search(input:SearchInput, browser=false,pdfs?:PdfIndex):Promise<Results>{
   const q=input.q.trim()
   const i:Query={...input,q,page:input.suggest?1:input.page||1,key:lookup(q,!!input.suggest)}
   if(i.source!==titleIndex && i.key.type==='olid' && !i.suggest && !/[WM]$/.test(i.key.value)){
@@ -282,13 +285,17 @@ export async function search(input:SearchInput, browser=false):Promise<Results>{
     if(i.source===titleIndex)return {items:[],warnings:['The installed title index could not be read. Retry this search.'],more:false}
     return {items:[],warnings:['The archived OpenAlex page could not be read. Retry or enter a term to search the live catalog.'],more:false}
   }
-  const local=(!q || i.source===OTL || i.source===STAX?[]:picks).filter(w=>matches(w,i) && localMatch(w,i))
+  // Preserve provider URLs. Only a verified local edition can satisfy the
+  // PDF filter without an external link. Keep every other facet in force.
+  const withoutPdf={...i,pdf:false}
+  const qualifies=(w:Work)=>matches(w,i.pdf && (w.source===DOAB || w.source===OTL) && pdfs?.ids.has(w.id) ? withoutPdf : i)
+  const local=(!q || i.source===OTL || i.source===STAX?[]:picks).filter(w=>qualifies(w) && localMatch(w,i))
   if(i.suggest && q.length<3 && i.source!==OTL && i.source!==STAX){
     const shortlist=[...local,...Object.values(opening).flatMap(pages=>pages.flatMap(page=>page.items))
-      .filter(w=>matches(w,i) && localMatch(w,i))]
+      .filter(w=>qualifies(w) && localMatch(w,i))]
     if(q.length===2 && i.key.type==='text' && (!i.source||i.source===DOAB) && (!i.kind||i.kind==='nonfiction')){
-      const directory=await cached(DOAB,i,query=>indexedDoab(query,true)).catch(()=>empty)
-      shortlist.push(...directory.items.filter(w=>matches(w,i)))
+      const directory=await cached(DOAB,i,(query,ids)=>indexedDoab(query,true,ids),pdfs).catch(()=>empty)
+      shortlist.push(...directory.items.filter(qualifies))
     }
     return {items:q.length>=2?rank(shortlist,i).slice(0,7):[],warnings:[],more:false}
   }
@@ -312,7 +319,7 @@ export async function search(input:SearchInput, browser=false):Promise<Results>{
     const snapshot=browse && !i.source && !alexKey() && (!i.sort || i.sort==='relevance') &&
       ![DOAB,OTL,STAX].includes(name) && opening[name]?.[i.page-1]
     if(snapshot) return snapshot
-    if(!browser || (name!==OA && name!==BOOKS && name!==AR)) return cached(name,i,get)
+    if(!browser || (name!==OA && name!==BOOKS && name!==AR)) return cached(name,i,get,name===DOAB || name===OTL ? pdfs : undefined)
     const publicFeed=()=>{
       const page=rank((opening[name]||[]).flatMap(p=>p.items).filter(w=>matches(w,i) && localMatch(w,i)),i)
       const offset=(i.page-1)*16
@@ -343,7 +350,7 @@ export async function search(input:SearchInput, browser=false):Promise<Results>{
     const name=jobs[n][0]
     if(result.status==='rejected'){
       const reason=result.reason?.message==='429'?' reached its request limit.':' is currently unavailable.'
-      const backup=(opening[name]||[]).flatMap(p=>p.items).filter(w=>matches(w,i) && localMatch(w,i))
+      const backup=(opening[name]||[]).flatMap(p=>p.items).filter(w=>qualifies(w) && localMatch(w,i))
       const offset=(i.page-1)*16
       if(i.source || !browse) {
         groups.push(rank(backup,i).slice(offset,offset+16))
@@ -358,7 +365,7 @@ export async function search(input:SearchInput, browser=false):Promise<Results>{
       if(result.value.warning) warnings.push(result.value.warning)
       if(i.source && jobs.length===1 && !result.value.warning && Number.isSafeInteger(result.value.total)) sourceTotal=result.value.total
       more ||= result.value.more
-      const match=[OA,BOOKS,AR].includes(name)?matchesLive:matches
+      const match=[OA,BOOKS,AR].includes(name)?matchesLive:qualifies
       groups.push(result.value.items.filter(w=>match(w,i) && (browse || i.page===1 || !local.some(x=>x.id===w.id))))
     }
   })

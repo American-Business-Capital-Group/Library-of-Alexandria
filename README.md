@@ -47,6 +47,7 @@ To provision one local administrator, **before opening registration** pipe one J
 - Enter `OCLC:1258396827` or paste a WorldCat record link to find a cataloged control number. Include the OCLC prefix to distinguish it from an ISBN. A directory search can return several editions with the same control number. Publisher and subject filters accept separated words, so `Cambridge Press` also finds Cambridge University Press.
 - Choose a category and refine by provider, language, year range, author, subject, publisher, access or PDF availability. Results reflect source metadata, which can be incomplete or misclassified. Browse across catalogs or choose a source. Use the page box to jump directly to any part of an indexed collection. The displayed source count can include overlapping editions and records later removed by filters.
 - In **Directory of Open Access Books**, try `W300797` and choose `W3007972327`. **View source** opens the individual chapters. The **Open access** and **PDF available** filters exclude known chapter-only links. A separate publisher may still have a complete edition.
+- In **Open Textbook Library** and **Directory of Open Access Books**, **PDF available** includes verified library copies even when the source has no direct PDF link. Try `OTL:154` or `DOAB:147895` and choose **Read library PDF**.
 - Open a provider page or an available PDF. Save a work and add notes or export citations from your shelf.
 - Search terms, filters and partial suggestions go to relevant catalog providers. The hosted site indexes books from the [Directory of Open Access Books](https://doabooks.org/en/librarians/doab-metadata), [Open Textbook Library](https://open.umn.edu/opentextbooks/discovery) and [OpenStax](https://openstax.org/subjects). External catalogs include [PubMed Central](https://pmc.ncbi.nlm.nih.gov/), [Open Library](https://openlibrary.org/), [OpenAlex](https://openalex.org/), [Crossref](https://www.crossref.org/) and [arXiv](https://arxiv.org/) records via scholarly indexes. Providers may rate-limit queries. The app reports incomplete results.
 - In Local AI, choose [Prometheon 3B or Proof 001](model/README.md#prometheon) to continue a passage, or Qwen3 8B to ask a question. Use **Check connection** to identify the selected local service. A model must be supplied separately. Only the passages, record details and notes you select are sent to your local model. Check generated citations against the original sources.
@@ -62,6 +63,8 @@ Last page and bookmarks stay in this browser, separated by account and edition. 
 Clear progress in the reader before leaving a shared device. The server stores shelf status and notes separately. Pasted DOI, PMC, PubMed, arXiv and OpenAlex links are parsed as identifiers. The search service never visits a pasted URL directly.
 
 Book identifiers work on the Bookshelf, too. As you type, suggestions show matching prefixes. Submit the full identifier for a specific edition. Free-text shelf searches include private notes and run entirely in your browser.
+
+When the library verifies a matching edition, its other catalog numbers can help you find a saved work. For example, save `DOAB:39104` from the directory and search your Bookshelf for `W2897877587` or `9789811312144`. The entry keeps its original source, notes and reading status.
 
 The **All** tab includes suggestions from the installed Directory of Open Access Books and the library’s verified copies. Select a suggestion for a partially typed DOAB, OpenAlex, Open Textbook Library or OpenStax number to search for that exact record. If a provider is unavailable, you can still find hosted copies by identifier or switch to **Hosted PDFs** to browse them.
 
@@ -160,4 +163,4 @@ For hosted builds see [the Worker instructions](extras/site/README.md). The opti
 
 The source code is available under the [MIT License](LICENSE). American Business Capital Group, Inc. retains its name, badge and brand rights. Replace branding when distributing an independent service. Fonts, model weights, linked publications and datasets retain their own licenses. The app includes no full-text archive, production records, administrator credentials or model weights.
 
-The Library of Alexandria v1.21 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved
+The Library of Alexandria v1.22 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved

@@ -7,7 +7,7 @@ import {directoryAccess} from '../src/doab-access.js'
 import type { Entry, Results, SearchInput, Work } from '../src/types.js'
 import {lookup,localMatch,matches,norm,rank,isbnRE,type Query} from '../src/query.js'
 import {catalogObject} from './catalog-db.js'
-import {findIsbn,normalizeIsbn} from '../src/isbn.js'
+import {findIsbn,isbnTerms,normalizeIsbn} from '../src/isbn.js'
 
 const ttl=30000
 const copies='Hosted books'
@@ -58,13 +58,34 @@ function canonicalDoi(value?:string){
   const key=value?.trim().toLowerCase().replace(/^https?:\/\/(?:dx\.)?doi\.org\//,'')
   return key && /^10\.\d{4,9}\/[^\s|]+$/.test(key)?key:undefined
 }
+function doiConflict(w:Work,doi?:string){
+  if(!w.doi || !doi)return false
+  const key=canonicalDoi(doi)
+  return !key || canonicalDoi(w.doi)!==key
+}
+// Only index supported numbers from the reviewed edition manifest.
+function editionCodes(w:Work) {
+  const codes:string[]=[]
+  for(const raw of [...w.identifiers||[],w.isbn||'']){
+    if(/^OCLC:\d+$/.test(raw) || (w.kind==='nonfiction' && /^W\d+$/.test(raw)))codes.push(raw)
+    else {
+      const isbn=normalizeIsbn(raw)
+      if(isbnRE.test(isbn))codes.push(isbn)
+    }
+  }
+  return codes
+}
 function bookIndex(records:Map<string,Work>){
   const cached=indexes.get(records)
   if(cached)return cached
   const index:Index=new Map()
   for(const w of records.values()){
-    if(!w.copy || w.kind!=='nonfiction' || onHold(w.copy.sha256))continue
-    for(const key of [alex(w),canonicalDoi(w.doi)])if(key){
+    if(!w.copy || w.kind==='paper' || onHold(w.copy.sha256))continue
+    // Equivalent ISBN-10 and ISBN-13 forms must agree on ownership too.
+    const keys=new Set(editionCodes(w).flatMap(code=>isbnRE.test(code)?isbnTerms(code):[code]))
+    const doi=canonicalDoi(w.doi)
+    if(doi && w.kind==='nonfiction')keys.add(doi)
+    for(const key of keys){
       // Ambiguous identifiers must never pick a file by insertion order.
       index.set(key,index.has(key)?null:w)
     }
@@ -72,14 +93,12 @@ function bookIndex(records:Map<string,Work>){
   indexes.set(records,index)
   return index
 }
-export function matchBook(keys:Keys,records:Map<string,Work>):Work['copy'] {
+function matchedEdition(keys:Keys,records:Map<string,Work>):Work|undefined {
+  if(!/^W\d+$/.test(keys.openalex))return
   const index=bookIndex(records)
   const direct=index.get(keys.openalex),doi=canonicalDoi(keys.doi)
   if(direct===null)return
-  if(direct){
-    if(doi && direct.doi && canonicalDoi(direct.doi)!==doi)return
-    return direct.copy
-  }
+  if(direct)return doiConflict(direct,keys.doi)?undefined:direct
   // Several translations can share a DOI and ISBN. Cross-catalog matching
   // requires the same normalized title and consistent edition metadata.
   if(!doi)return
@@ -88,9 +107,14 @@ export function matchBook(keys:Keys,records:Map<string,Work>):Work['copy'] {
   if(keys.language && byDoi.language && keys.language!==byDoi.language)return
   const codes=[byDoi.isbn||'',...byDoi.identifiers||[]].map(normalizeIsbn).filter(code=>isbnRE.test(code))
   if(keys.isbn && codes.length && !findIsbn(codes,normalizeIsbn(keys.isbn)))return
-  return byDoi.copy
+  return byDoi
+}
+export function matchBook(keys:Keys,records:Map<string,Work>):Work['copy'] {
+  return matchedEdition(keys,records)?.copy
 }
 function decorate(w:Work,records:Map<string,Work>){
+  if(w.copy)w={...w,copy:undefined}
+  if(w.kind==='paper')return w
   // These OTL and DOAB records point to identical, hash-checked PDF bytes.
   let id=w.id==='otl:803'?'doab:32274':w.id
   const directory=w.source==='Directory of Open Access Books'
@@ -98,21 +122,61 @@ function decorate(w:Work,records:Map<string,Work>){
     const handle=lookup(w.url,false)
     if(handle.type==='doab')id='doab:'+handle.value
   }
-  const current=records.get(id)
-  if(current)return {...w,copy:current.copy,language:w.language||current.language}
-  if(w.kind==='nonfiction' && (w.source==='OpenAlex' || (directory && !id.startsWith('doab:')))){
+  let current=records.get(id)
+  if(!current && w.kind==='nonfiction' && (w.source==='OpenAlex' || (directory && !id.startsWith('doab:')))){
     const openalex=alex(w)
-    const copy=openalex && matchBook({...w,openalex},records)
-    if(copy)return {...w,copy}
+    if(openalex)current=matchedEdition({...w,openalex},records)
   }
-  return w
+  if(!current?.copy || onHold(current.copy.sha256) || doiConflict(current,w.doi))return w
+  const index=bookIndex(records)
+  // Refuse a cross-catalog match if the saved work carries conflicting IDs.
+  // An exact directory handle can still resolve its own copy when an alias
+  // in the manifest is shared, but that alias cannot be added below.
+  if(id!==current.id && w.source==='OpenAlex'){
+    const key=alex(w)
+    if(w.id.startsWith('oa:') && w.id!=='oa:'+key)return w
+    if(w.identifiers?.some(code=>/^W\d+$/.test(code) && code!==key && index.get(code)!==current))return w
+  }
+  const codes=new Set(w.identifiers)
+  if(current.id!==w.id && /^doab:\d+(?:\.\d+)*$/.test(current.id))codes.add(current.id.toUpperCase())
+  if(current.id==='doab:32274')codes.add('OTL:803')
+  for(const code of editionCodes(current)){
+    if(index.get(code)===current && code!==w.isbn)codes.add(code)
+  }
+  return {...w,copy:current.copy,language:w.language||current.language,identifiers:[...codes].slice(0,40)}
+}
+// A refreshed manifest replaces the whole set, including after a withdrawal.
+// Pass only server-verified IDs to the two indexes that paginate locally.
+export type PdfIndex={ids:ReadonlySet<string>;anyDoi:string;sameDoi:string}
+const memberships=new WeakMap<Map<string,Work>,PdfIndex>()
+function pdfIndex(records:Map<string,Work>){
+  const known=memberships.get(records)
+  if(known)return known
+  const ids=new Set(records.keys())
+  if(ids.has('doab:32274'))ids.add('otl:803')
+  // Match the directory export's normalized DOIs before paginating. A
+  // missing DOI on either side is fine, but two different DOIs conflict.
+  const anyDoi:string[]=[],sameDoi:string[]=[]
+  for(const [id,w] of records){
+    if(!id.startsWith('doab:'))continue
+    const handle=id.slice(5)
+    if(!w.doi)anyDoi.push(handle)
+    else{
+      sameDoi.push(handle+'|')
+      const doi=canonicalDoi(w.doi)
+      if(doi)sameDoi.push(handle+'|'+doi)
+    }
+  }
+  const index={ids,anyDoi:JSON.stringify(anyDoi),sameDoi:JSON.stringify(sameDoi)}
+  memberships.set(records,index)
+  return index
 }
 export async function catalogForReader(input:SearchInput, direct:boolean|undefined,
-    search:(input:SearchInput,browser?:boolean)=>Promise<Results>) {
+    search:(input:SearchInput,browser?:boolean,pdfs?:PdfIndex)=>Promise<Results>) {
   const records=await editions().catch(()=>undefined)
   if(input.source===copies) return records ? hostedSearch(input,records) :
     {items:[],more:false,warnings:['Hosted books are temporarily unavailable. Please retry.']}
-  const result=await search(input,direct)
+  const result=await search(input,direct,input.pdf && records?.size ? pdfIndex(records) : undefined)
   if(records?.size){
     result.items=result.items.map(w=>decorate(w,records))
     if(result.direct)result.direct=result.direct.map(group=>({...group,fallback:group.fallback.map(w=>decorate(w,records))}))
@@ -138,10 +202,10 @@ export async function catalogForReader(input:SearchInput, direct:boolean|undefin
 }
 export async function withEditions(items:Entry[]){
   if(!items.length)return items
-  const records=await editions().catch(()=>undefined)
+  const records=await editions().catch(()=>new Map<string,Work>())
   return items.map(entry=>{
     const accessible=directoryAccess(entry.work)
-    let work=records?.size?decorate(accessible,records):accessible
+    let work=decorate(accessible,records)
     // Rebuild catalog languages on read, including for books saved before
     // language filtering. Never rewrite the member's stored entry or notes.
     if(work.id.startsWith('doab:') && work.source==='Directory of Open Access Books'){

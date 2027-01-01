@@ -1,4 +1,5 @@
 import type {Work} from '../src/types.js'
+import type {PdfIndex} from './editions.js'
 import {bookDatabase} from './catalog-db.js'
 import {chapterOnly} from './doab-chapters.js'
 import {chapterNotice,directoryUrl} from '../src/doab-access.js'
@@ -11,7 +12,7 @@ import {norm,httpsUrl, type Query, type Page} from './catalog.js'
 
 const source='Directory of Open Access Books'
 const chapterIds=JSON.stringify([...chapterOnly])
-export async function indexedDoab(i:Query,localOnly=false):Promise<Page> {
+export async function indexedDoab(i:Query,localOnly=false,pdfs?:PdfIndex):Promise<Page> {
   // OpenAlex IDs aren't present in the directory export.
   if(i.key.type==='openalex') return localOnly?{items:[],more:false}:doab(i)
   const run=await bookDatabase()
@@ -105,7 +106,13 @@ export async function indexedDoab(i:Query,localOnly=false):Promise<Page> {
     where.push('handle IN (SELECT value FROM json_each(?))')
     parameters.push(handles)
   }
-  if(i.pdf)where.push("pdf<>''")
+  // A verified file may exist even when the directory publishes no PDF URL.
+  // Apply the union before counting and slicing, retaining chapter exclusions.
+  if(i.pdf && pdfs){
+    where.push("(pdf<>'' OR handle IN (SELECT value FROM json_each(?)) OR "+
+      "(handle || '|' || lower(coalesce(doi,''))) IN (SELECT value FROM json_each(?)))")
+    parameters.push(pdfs.anyDoi,pdfs.sameDoi)
+  }else if(i.pdf)where.push("pdf<>''")
   if(i.open || i.pdf){where.push('handle NOT IN (SELECT value FROM json_each(?))'); parameters.push(chapterIds)}
   const clause=' FROM doab_books'+join+(where.length?' WHERE '+where.join(' AND '):'')
   parameters.unshift(...joined)

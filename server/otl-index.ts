@@ -24,7 +24,7 @@ function makeIndex() {
 
 // Preserve distinct OTL IDs. Some translations share a title, others reuse ISBNs.
 let index: ReturnType<typeof makeIndex> | undefined
-export async function indexedOtl(i: Query): Promise<Page> {
+export async function indexedOtl(i: Query, pdfs?: ReadonlySet<string>): Promise<Page> {
   const { type, value } = i.key
   if ((i.source && i.source !== source) || (i.kind && i.kind !== 'textbook') || !['text', 'otl', 'isbn'].includes(type)) {
     return { items: [], total: 0, more: false }
@@ -36,7 +36,7 @@ export async function indexedOtl(i: Query): Promise<Page> {
     const [id, , , year, lang, , , isbns, , pdf] = entry.row
     if (type === 'otl' && !(i.suggest ? String(id).startsWith(value) : String(id)===value)) return false
     if (type === 'isbn' && !findIsbn(isbns, value, i.suggest)) return false
-    return (!i.language || lang === i.language) && (!i.pdf || !!pdf) &&
+    return (!i.language || lang === i.language) && (!i.pdf || !!pdf || pdfs?.has('otl:' + id)) &&
       (!i.yearFrom || (year ?? 0) >= i.yearFrom) && (!i.yearTo || (year ?? Infinity) <= i.yearTo) &&
       contributorMatch(entry.row[2],i.author) && fieldMatch(entry.publisher,publisher) &&
       fieldMatch(entry.subjects,subject) && fieldMatch(entry.text,terms)

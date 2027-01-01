@@ -218,6 +218,18 @@ try {
   for(const id of ['doab:112..2','doab:.2','doab:112.','doab:112/2','otl:112.2']){
     assert.equal((await admit({...addition,id})).status,400)
   }
+  // Only the manifest supplies these PDFs. The third record is on hold and
+  // the second is published later, with the same query still in the cache.
+  await DB.prepare("INSERT INTO doab_books(handle,title,pdf) VALUES ('111','Monograph A',''),('112.2','Monograph B',''),('33076','Monograph C','')").run()
+  const pdfQuery={source:title.source,q:'Monograph',pdf:true}
+  const initial=await post('search',pdfQuery)
+  assert.equal(initial.sourceTotal,1)
+  assert.deepEqual(initial.items.map(w=>w.id),[title.id])
+  assert.equal(initial.items[0].pdf,undefined)
+  assert.equal(initial.items[0].copy.sha256,sha256)
+  assert.equal((await post('search',{...pdfQuery,q:'Mo',suggest:true})).items[0].id,title.id)
+  assert.equal((await post('search',{...pdfQuery,q:'DOAB:112.2'})).sourceTotal,0)
+  assert.equal((await post('search',{...pdfQuery,q:'DOAB:33076',pdfs:[held.id]})).sourceTotal,0)
   const receipt=await admit()
   assert.equal(receipt.status,200)
   assert.deepEqual(await receipt.json(),{id:'doab:112.2',sha256:digest,bytes:incoming.length,verified:true,added:true,count:3})
@@ -226,6 +238,17 @@ try {
   // The index must refresh immediately. Two different PDFs sharing a DOI
   // are no longer safe to resolve by DOI.
   assert.deepEqual(await post('matchBooks',[lookup]),[null])
+  const refreshed=await post('search',pdfQuery)
+  assert.equal(refreshed.sourceTotal,2)
+  assert.deepEqual(refreshed.items.map(w=>w.id).sort(),[title.id,addition.id])
+  const publishedPdf=await post('search',{...pdfQuery,q:'DOAB:112.2'})
+  assert.equal(publishedPdf.items[0]?.copy.sha256,digest)
+  assert.equal(publishedPdf.items[0]?.pdf,undefined)
+  await DB.prepare("UPDATE doab_books SET doi='10.1234/different' WHERE handle='111'").run()
+  const conflict=await post('search',{...pdfQuery,q:'DOAB:111'})
+  assert.equal(conflict.sourceTotal,0)
+  assert.deepEqual(conflict.items,[])
+  console.log('Passed Worker hosted PDF filtering, hold exclusions and immediate publication refresh.')
   const edition=await post('search',{q:'DOAB:112.2',source:'Hosted books'})
   assert.equal(edition.items[0]?.id,'doab:112.2')
   assert.equal((await post('search',{q:'DOAB:112',source:'Hosted books'})).items.length,0)
