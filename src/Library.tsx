@@ -15,6 +15,7 @@ import {ReaderEntry} from './Reader'
 import {ConfirmAction} from './ConfirmAction'
 import {indexShelf, searchShelf, type ShelfDraft} from './shelf'
 import {lookup, norm, suggestedIdentifier, titleIndex} from './query'
+import {textbookLink} from './textbook-links'
 import {languageNames as languages} from './languages'
 import {Collections,type Coverage} from './Collections'
 import './library.css'
@@ -444,6 +445,7 @@ function Catalog({ member, shelf, entries, recovery, onDraft, save, remove, ask 
   }, [focus, input, params, shelf, entries])
 
   function search(next = input.trim()) {
+    if (!titleOnly) next = textbookLink(next) || next
     setQuery(next)
     setInput(next)
     bookmarks.current.clear()
@@ -463,7 +465,8 @@ function Catalog({ member, shelf, entries, recovery, onDraft, save, remove, ask 
   function updateFilters(next: Filters) {
     const useIndex = next.source === titleIndex
     // Private and live searches never inherit each other's filters.
-    const q = titleOnly && !useIndex ? '' : input.trim()
+    const clearQuery = (titleOnly && !useIndex) || (useIndex && !titleOnly && textbookLink(input) !== undefined)
+    const q = clearQuery ? '' : input.trim()
     setFilters(useIndex !== titleOnly || (useIndex && !norm(q)) ? {source: next.source} : next)
     if (useIndex) setSort('relevance')
     setPanel(false)
@@ -566,13 +569,21 @@ function Catalog({ member, shelf, entries, recovery, onDraft, save, remove, ask 
         else search()
       }}>
         <Search aria-hidden="true" />
-        <input ref={inputRef} role="combobox" autoComplete="off" maxLength={160}
+        <input ref={inputRef} role="combobox" autoComplete="off" maxLength={titleOnly ? 160 : 4096}
           spellCheck={titleOnly ? false : undefined}
           aria-label={shelf ? 'Search saved works and notes' : titleOnly ? 'Search the beginning of a book title' : 'Search by title, author, ISBN, DOI or other record number'}
           aria-expanded={dropdown} aria-controls={dropdown ? listId : undefined} aria-autocomplete="list" aria-describedby={listId + '-privacy'}
           aria-activedescendant={dropdown && active >= 0 ? listId + '-' + active : undefined}
           placeholder={shelf ? 'Search saved works and notes…' : titleOnly ? 'First words of a book title…' : 'Search by title, author, ISBN, DOI or record number…'}
-          value={input} onChange={e => { setInput(e.target.value); setFocus(true) }}
+          value={input} onChange={e => {
+            const value = e.target.value
+            // A paste can replace a highlighted suggestion before the next
+            // lookup runs. Never pair the old choice with the new link.
+            setActive(-1)
+            setSuggestions([])
+            setInput(!titleOnly && textbookLink(value) !== undefined ? value : value.slice(0,160))
+            setFocus(true)
+          }}
           onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
           onKeyDown={e => {
             if (e.key === 'Escape') setFocus(false)
@@ -609,7 +620,7 @@ function Catalog({ member, shelf, entries, recovery, onDraft, save, remove, ask 
       {titleOnly ? 'Enter the first words of a book title. Suggestions show a sample. Search checks the full installed edition. Your query stays on this library’s server.'
         : shelf ? 'Bookshelf searches stay in your browser.'
         : filters.source==='Hosted books' ? 'Search complete PDFs stored in the library by title, author or identifier.'
-        : 'Your browser may send search terms and filters directly to OpenAlex as you type. Other catalogs also receive search terms.'}
+        : 'Paste an OpenStax or Open Textbook Library link to find its edition. Other searches may go to catalog providers, including OpenAlex, as you type.'}
     </p>
     {panel ? <FiltersPanel value={filters} input={input} kind={kind} shelf={shelf} apply={updateFilters} formRef={filterForm} close={() => setPanel(false)} />
       : visibleFilters.length > 0 && <div className="la-tags">

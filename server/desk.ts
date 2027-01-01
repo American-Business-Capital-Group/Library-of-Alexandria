@@ -5,6 +5,8 @@ import {read,write,quoteKeys,Conflict} from './store.js'
 import {coverage} from './coverage.js'
 import {catalogForReader,editions,matchBook,withEditions} from './editions.js'
 import {search} from './catalog.js'
+import {titleIndex} from '../src/query.js'
+import {textbookLink,textbookQuery,unknownTextbook} from '../src/textbook-links.js'
 import {models,collections,type Quote,type Entry} from '../src/types.js'
 
 const kind=z.enum(['nonfiction','textbook','paper'])
@@ -17,7 +19,8 @@ const matchKeys=z.array(z.object({
 const opt=z.string().trim().max(80).optional()
 const year=z.number().int().min(1).max(9999).optional()
 const cursor=z.string().min(1).max(2048).optional()
-const query=z.object({cursors:z.object({books:cursor,papers:cursor,arxiv:cursor,pmc:cursor,title:cursor}).optional(),q:z.string().trim().max(160).default(''),kind:kind.optional(),source:opt,language:opt,author:opt,publisher:opt,subject:opt,yearFrom:year,yearTo:year,open:z.boolean().optional(),pdf:z.boolean().optional(),page:z.number().int().min(1).max(4000000).optional(),suggest:z.boolean().optional(),sort:z.enum(['newest','oldest','title','relevance']).optional()})
+const query=z.object({cursors:z.object({books:cursor,papers:cursor,arxiv:cursor,pmc:cursor,title:cursor}).optional(),q:z.string().trim().max(4096).default(''),direct:z.boolean().optional(),kind:kind.optional(),source:opt,language:opt,author:opt,publisher:opt,subject:opt,yearFrom:year,yearTo:year,open:z.boolean().optional(),pdf:z.boolean().optional(),page:z.number().int().min(1).max(4000000).optional(),suggest:z.boolean().optional(),sort:z.enum(['newest','oldest','title','relevance']).optional()})
+  .refine(i=>i.q.length<=160 || (i.source!==titleIndex && !!textbookLink(i.q)))
 const link=z.string().max(4096).url().regex(/^https:\/\//i)
 const book=z.object({id:text(256),title:text(1000),kind,authors:z.array(text(450)).max(60),source:text(),url:link,open:z.boolean(),pdf:link.optional(),cover:link.optional(),year:z.number().int().optional(),language:opt,subjects:z.array(text(400)).max(80),publisher:z.string().max(1000).optional(),isbn:opt,doi:z.string().max(350).optional(),identifiers:z.array(text(500)).max(40).optional(),description:z.string().max(6000).optional()})
 const entry=z.object({work:book,notes:z.string().max(10000),status:z.enum(['Reading','Want to read','Finished']),savedAt:z.string().datetime()})
@@ -60,7 +63,12 @@ export async function desk(req:Request,ip:string){
    const records=await editions()
    return json(keys.map(key=>matchBook(key,records)??null))
   }
-  if(action==='search')return json(await catalogForReader(query.parse(data), z.object({direct:z.boolean().optional()}).parse(data).direct,search))
+  if(action==='search'){
+    const {direct,...params}=query.parse(data)
+    const request=params.source===titleIndex ? params : textbookQuery(params)
+    if(!request)return json({items:[],more:false,warnings:[unknownTextbook]})
+    return json(await catalogForReader(request,direct,search))
+  }
   if(action==='change'){
     await limit('change:'+id,5,600000,true)
     await auth.change(data)

@@ -24,6 +24,7 @@ import {row,list,rows,plain,strings,norm,words,digitYear,languages,language,http
 import {matchesLive,openAlexClient} from '../src/openalex.js'
 import {findIsbn,isbnTerms,normalizeIsbn} from '../src/isbn.js'
 import {arxivPrefix,oclcNumber,titleIndex} from '../src/query.js'
+import {textbookQuery,unknownTextbook} from '../src/textbook-links.js'
 
 function book(key:string, isbn:string, title:string, author:string, year:number, publisher:string, subjects:string[],open=false):Work {
   return { id:'ol:'+key, title, authors:[author], year, publisher, subjects, isbn, identifiers:[key],
@@ -266,7 +267,9 @@ function sources(i:Query) {
   return jobs
 }
 
-export async function search(input:SearchInput, browser=false,pdfs?:PdfIndex):Promise<Results>{
+export async function search(request:SearchInput, browser=false,pdfs?:PdfIndex):Promise<Results>{
+  const input=request.source===titleIndex ? request : textbookQuery(request)
+  if(!input)return {items:[],more:false,warnings:[unknownTextbook]}
   const q=input.q.trim()
   const i:Query={...input,q,page:input.suggest?1:input.page||1,key:lookup(q,!!input.suggest)}
   if(i.source!==titleIndex && i.key.type==='olid' && !i.suggest && !/[WM]$/.test(i.key.value)){
@@ -289,7 +292,7 @@ export async function search(input:SearchInput, browser=false,pdfs?:PdfIndex):Pr
   // PDF filter without an external link. Keep every other facet in force.
   const withoutPdf={...i,pdf:false}
   const qualifies=(w:Work)=>matches(w,i.pdf && (w.source===DOAB || w.source===OTL) && pdfs?.ids.has(w.id) ? withoutPdf : i)
-  const local=(!q || i.source===OTL || i.source===STAX?[]:picks).filter(w=>qualifies(w) && localMatch(w,i))
+  const local=(!q || i.source===OTL || i.source===STAX || i.key.type==='otl'?[]:picks).filter(w=>qualifies(w) && localMatch(w,i))
   if(i.suggest && q.length<3 && i.source!==OTL && i.source!==STAX){
     const shortlist=[...local,...Object.values(opening).flatMap(pages=>pages.flatMap(page=>page.items))
       .filter(w=>qualifies(w) && localMatch(w,i))]

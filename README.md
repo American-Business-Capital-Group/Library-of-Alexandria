@@ -48,6 +48,7 @@ To provision one local administrator, **before opening registration** pipe one J
 - Choose a category and refine by provider, language, year range, author, subject, publisher, access or PDF availability. Results reflect source metadata, which can be incomplete or misclassified. Browse across catalogs or choose a source. Use the page box to jump directly to any part of an indexed collection. The displayed source count can include overlapping editions and records later removed by filters.
 - In **Directory of Open Access Books**, try `W300797` and choose `W3007972327`. **View source** opens the individual chapters. The **Open access** and **PDF available** filters exclude known chapter-only links. A separate publisher may still have a complete edition.
 - In **Open Textbook Library** and **Directory of Open Access Books**, **PDF available** includes verified library copies even when the source has no direct PDF link. Try `OTL:154` or `DOAB:147895` and choose **Read library PDF**.
+- Paste an Open Textbook Library book link or an OpenStax book, details or chapter link into Library or Bookshelf. For example, [Calculus Volume 1](https://openstax.org/books/calculus-volume-1) finds `OPENSTAX:74`. The browser checks the installed edition list and sends just the record number and your filters to the library. Bookshelf matches stay on your device.
 - Open a provider page or an available PDF. Save a work and add notes or export citations from your shelf.
 - Search terms, filters and partial suggestions go to relevant catalog providers. The hosted site indexes books from the [Directory of Open Access Books](https://doabooks.org/en/librarians/doab-metadata), [Open Textbook Library](https://open.umn.edu/opentextbooks/discovery) and [OpenStax](https://openstax.org/subjects). External catalogs include [PubMed Central](https://pmc.ncbi.nlm.nih.gov/), [Open Library](https://openlibrary.org/), [OpenAlex](https://openalex.org/), [Crossref](https://www.crossref.org/) and [arXiv](https://arxiv.org/) records via scholarly indexes. Providers may rate-limit queries. The app reports incomplete results.
 - In Local AI, choose [Prometheon 3B or Proof 001](model/README.md#prometheon) to continue a passage, or Qwen3 8B to ask a question. Use **Check connection** to identify the selected local service. A model must be supplied separately. Only the passages, record details and notes you select are sent to your local model. Check generated citations against the original sources.
@@ -81,6 +82,8 @@ An OpenAlex book can link to a reviewed library copy by its verified work ID. Fo
 ## Catalog coverage
 
 Three of the December 2026 catalogs contain 106,512 individual DOAB monographs, 1,932 Open Textbook Library entries and 84 OpenStax editions. These 108,528 records include overlaps. DOAB lists 3,172 chapter-only records separately from its 103,340 monographs with full-text links. The first author or editor and title are searchable in the KBART export.
+
+After updating either textbook catalog, run `node --import tsx scripts/textbook-links.ts --write` to rebuild the offline link index. Omit `--write` to verify the index against the checked-in metadata.
 
 The installed directory can filter 105,783 records across 65 languages using DOAB’s CSV metadata. A multilingual book matches each listed language and appears once per query. The other 729 records remain searchable without a language filter. They have missing, unmappable or unresolved language data. Searches for an OpenAlex ID still use the linked repository index.
 
@@ -165,4 +168,4 @@ For hosted builds see [the Worker instructions](extras/site/README.md). The opti
 
 The source code is available under the [MIT License](LICENSE). American Business Capital Group, Inc. retains its name, badge and brand rights. Replace branding when distributing an independent service. Fonts, model weights, linked publications and datasets retain their own licenses. The app includes no full-text archive, production records, administrator credentials or model weights.
 
-The Library of Alexandria v1.23 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved
+The Library of Alexandria v1.24 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved

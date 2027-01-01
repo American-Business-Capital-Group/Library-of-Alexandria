@@ -3,6 +3,7 @@ import { api } from './api.js'
 import {requestSignal} from './requestSignal.js'
 import { matchesLive, openAlexClient } from './openalex.js'
 import { lookup, rank, row, titleIndex, type Query } from './query.js'
+import {textbookQuery, unknownTextbook} from './textbook-links.js'
 
 // A sparse prefix may need several bounded reads to complete one page.
 // Keep partial matches private until the page is known to be complete.
@@ -28,8 +29,10 @@ async function searchTitles(input:SearchInput,signal:AbortSignal,progress?:ScanP
   }
 }
 
-export async function catalogSearch(input:SearchInput, signal:AbortSignal, progress?:ScanProgress) {
-  if(input.source===titleIndex)return searchTitles(input,signal,progress)
+export async function catalogSearch(request:SearchInput, signal:AbortSignal, progress?:ScanProgress):Promise<Results> {
+  if(request.source===titleIndex)return searchTitles(request,signal,progress)
+  const input=textbookQuery(request)
+  if(!input)return {items:[],more:false,warnings:[unknownTextbook]}
   const result=await api<Results>('search',{...input,direct:true},signal)
   if(!result.direct?.length && !result.archive) return result
   const resolved=await resolveSources(input,result,signal)

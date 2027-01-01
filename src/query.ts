@@ -2,6 +2,7 @@ import type { SearchInput, Work } from './types.js'
 import {contributorNames} from './credits.js'
 import {findIsbn, isbnRE, normalizeIsbn} from './isbn.js'
 import {languages, shortCodes} from './languages.js'
+import {textbookLink} from './textbook-links.js'
 const OL = 'Open Library'
 export const titleIndex = 'OpenAlex title index'
 const arxivRE = /^(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z-]+)?\/\d{7})(?:v\d+)?$/i
@@ -49,6 +50,12 @@ function lookup(q:string, suggest:boolean) {
   // a section anchor, or a percent-encoded identifier. Never fetch that URL.
   let s=q.trim().replace(/^(?:doi|openalex|olid|arxiv)\s*:\s*/i,'')
   if(/^https?:\/\//i.test(s)){
+    const textbook=textbookLink(s)
+    if(textbook==='')return {type:'unrecognized',value:''}
+    if(textbook){
+      const [type,value]=textbook.split(':')
+      return {type:type.toLowerCase(),value}
+    }
     try {
       const url=new URL(s)
       if(url.username || url.password || url.port) return {type:'text',value:q}
@@ -161,7 +168,8 @@ function localMatch(w:Work,q:Query) {
     const prefix=q.key.type==='openalex'?'':q.key.type+':'
     const canonical=(s:string)=>s.toLowerCase().replace(/^oa:/,'')
     const expected=canonical(prefix+q.key.value)
-    return [w.id,...w.identifiers||[]].some(id=>q.suggest ? canonical(id).startsWith(expected) : canonical(id)===expected)
+    const prefixSearch=q.suggest && !(['otl','openstax'].includes(q.key.type) && /^https?:\/\//i.test(q.q.trim()))
+    return [w.id,...w.identifiers||[]].some(id=>prefixSearch ? canonical(id).startsWith(expected) : canonical(id)===expected)
   }
   const text=norm([w.title,...contributorNames(w),w.publisher,...w.subjects,ids].join(' '))
   return term.split(' ').every(token=>text.includes(token))

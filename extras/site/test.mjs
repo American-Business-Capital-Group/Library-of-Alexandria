@@ -96,6 +96,16 @@ try {
   assert.deepEqual((await post('session')).entries,[savedPdf])
   assert.deepEqual((await post('remove',{member:profile.email,id:title.id,revision:savedPdf.revision})).entries,[])
   console.log('Passed Worker cross-catalog PDF duplicate protection and note preservation.')
+  const link='https://open.umn.edu/opentextbooks/textbooks/financial-accounting?ref='+'a'.repeat(175)
+  const exact=await post('search',{q:link,direct:true,suggest:true})
+  assert.deepEqual(exact.items.map(w=>w.id),['otl:4'])
+  assert.equal(exact.direct,undefined)
+  const pageUrl='https://openstax.org/books/calculus-volume-1/pages/2-1-a-preview-of-calculus#exercise'
+  assert.deepEqual((await post('search',{q:pageUrl})).items.map(w=>w.id),['openstax:74'])
+  assert.deepEqual((await post('search',{q:pageUrl,kind:'paper'})).items,[])
+  await post('search',{q:link,source:'OpenAlex title index'},400)
+  await post('search',{q:'x'.repeat(161)},400)
+  console.log('Passed Worker exact textbook links, long URLs, source isolation and query limits.')
   // Test real language bindings (including the largest set) on synthetic
   // catalog data in the isolated database. Keep dotted handles separate.
   await DB.prepare("INSERT INTO doab_books(handle,title,isbn) VALUES ('98693.3','Test A','9788024654751'),('188231','Test B','9781805832744'),('71541.2','Test C','9791280325013')").run()
