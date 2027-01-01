@@ -10,21 +10,26 @@ const owner='reader@example.invalid',other='friend@example.invalid'
 const work={id:'doab:67890',kind:'nonfiction',open:true,title:'Synthetic Archive Manuscript',url:'https://example.invalid/item/1',authors:['Sample Author'],subjects:[],identifiers:['DOAB:67890'],source:'Directory of Open Access Books'}
 const saved={work,status:'Reading',savedAt:'2026-01-15T00:00:00Z',revision:'a'.repeat(64),notes:'Original private annotation'}
 const changed={...saved,status:'Want to read',revision:'b'.repeat(64),notes:'Second browser annotation'}
+const copy={sha256:'a'.repeat(64),pages:100,bytes:400000,credit:'Example',license:'CC BY 4.0',licenseUrl:'https://creativecommons.org/licenses/by/4.0/'}
+const alias={...work,id:'oa:W123',identifiers:['W123'],title:'Another listing',source:'OpenAlex',copy}
 const draft='Unpublished note on page 725 — chapter Ω\nContinue tomorrow.'
 const secrets=[draft.split('\n')[0],work.title,saved.notes,changed.notes]
 const sensitive=value=>secrets.some(s=>value.includes(s))
 const browser=await chromium.launch({executablePath:process.env.CHROME_BIN,
   headless:true,chromiumSandbox:true,args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']})
 try{
- for(const width of [1400,390])for(const scenario of ['recover','discard','switch','changed','deleted','background','new','added']){
+ for(const width of [1400,390])for(const scenario of ['recover','discard','switch','changed','deleted','background','new','added','alias','aliasAdded']){
    const ctx=await browser.newContext({viewport:{width,height:870},serviceWorkers:'block'})
    const errors=[],events=[],saves=[]
-   const catalog=['background','new','added'].includes(scenario)
-   const unsaved=['new','added'].includes(scenario)
-   let entries=unsaved?[]:[saved],failed=false,expired=false
+   const across=scenario==='alias'||scenario==='aliasAdded'
+   const listed=across?alias:work
+   const catalog=across||['background','new','added'].includes(scenario)
+   const unsaved=['new','added','aliasAdded'].includes(scenario)
+   let entries=unsaved?[]:[across?{...saved,work:{...work,copy}}:saved],failed=false,expired=false
    function expire(route){
      expired=true
      if(scenario==='changed'||scenario==='added')entries=[changed]
+     if(across)entries=[{...changed,work:{...work,copy}}]
      if(scenario==='deleted')entries=[]
      return route.fulfill({status:401,json:{error:'Session expired'}})
    }
@@ -40,7 +45,7 @@ try{
        if(action==='session')return route.fulfill({json:desk(owner)})
        if(action==='coverage'&&scenario==='background'&&!expired&&events.filter(a=>a==='coverage').length>1)return expire(route)
        if(action==='coverage')return route.fulfill({json:{counts:{otl:0,stax:0,doab:0},copies:0,pages:0,records:1}})
-       if(action==='search')return route.fulfill({json:{items:catalog?[work]:[],warnings:[],more:false}})
+       if(action==='search')return route.fulfill({json:{items:catalog?[listed]:[],warnings:[],more:false}})
        if(action==='logout')return route.fulfill({json:{ok:true}})
        if(action==='login'){
          if(!failed){failed=true;return route.fulfill({status:401,json:{error:'Synthetic login failure'}})}
@@ -49,6 +54,9 @@ try{
        if(action==='save'){
          saves.push(data)
          if(!expired)return expire(route)
+         if(scenario==='aliasAdded' && data.work.id===alias.id){
+           return route.fulfill({status:409,json:{error:'PDF already saved',entries,matchingIds:[work.id]}})
+         }
          entries=[{...saved,notes:data.notes,status:data.status,revision:'c'.repeat(64)}]
          return route.fulfill({json:{entries}})
        }
@@ -89,7 +97,7 @@ try{
    try{
      if(scenario==='background')await page.clock.install()
      await page.goto(origin+'/library')
-     if(catalog)await button('Details for '+work.title).first().click()
+     if(catalog)await button('Details for '+listed.title).first().click()
      else{
        await nav(/^Bookshelf/)
        await button(/^Edit saved work/).click()
@@ -99,7 +107,7 @@ try{
      await status.selectOption('Finished')
      if(scenario==='background')await page.clock.fastForward(121000)
      else await button(unsaved?'Save to bookshelf':'Save changes').click()
-     const attempts=scenario==='background'?0:1
+     let attempts=scenario==='background'?0:1
      await button('Sign in').waitFor()
      assert.equal(page.url(),origin+'/sign-in')
      await page.getByText(/same account in this tab/i).waitFor()
@@ -119,10 +127,19 @@ try{
        assert.equal((await page.locator('nav button[aria-current=page]').innerText()).includes('Bookshelf'),true)
        assert.equal(await notes.inputValue(),draft)
        assert.equal(await status.inputValue(),'Finished')
-       assert.ok(await page.getByRole('dialog',{name:work.title}).isVisible())
+       const resumed=scenario==='aliasAdded'?alias:work
+       assert.ok(await page.getByRole('dialog',{name:resumed.title}).isVisible())
        await page.getByText(/Draft restored/i).first().waitFor()
        await privateCheck()
-       if(['changed','deleted','added'].includes(scenario)){
+       if(scenario==='alias')assert.equal(saves[0].work.id,work.id)
+       if(scenario==='aliasAdded'){
+         // Recovery drops any unverified copy. An explicit save must still
+         // allow review if a different ID appeared during the expired session.
+         await button('Save to bookshelf').click()
+         await button('Use saved version').waitFor()
+         assert.equal(saves[attempts++].work.copy,undefined)
+       }
+       if(across||['changed','deleted','added'].includes(scenario)){
          const removed=scenario==='deleted'
          await button(removed?'Accept removal':'Use saved version').waitFor()
          assert.ok(await button(removed?'Save to bookshelf':'Save changes').isDisabled())
@@ -142,7 +159,7 @@ try{
          await button(scenario==='deleted'||scenario==='new'?'Save to bookshelf':'Save changes').click()
          await button('Saved').waitFor()
          assert.equal(saves.length,attempts+1)
-         assert.equal(saves[attempts].revision,['deleted','new'].includes(scenario)?undefined:['changed','added'].includes(scenario)?changed.revision:saved.revision)
+         assert.equal(saves[attempts].revision,['deleted','new'].includes(scenario)?undefined:across||['changed','added'].includes(scenario)?changed.revision:saved.revision)
          assert.equal(saves[attempts].member,owner)
          assert.equal(saves[attempts].work.id,work.id)
          assert.equal(saves[attempts].notes,draft)

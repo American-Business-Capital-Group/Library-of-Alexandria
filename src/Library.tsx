@@ -13,7 +13,7 @@ import { bibTeX, byline, citation, credits, nameList } from './credits'
 import type { Entry, Kind, Results, SearchInput, Work } from './types'
 import {ReaderEntry} from './Reader'
 import {ConfirmAction} from './ConfirmAction'
-import {searchShelf, type ShelfDraft} from './shelf'
+import {indexShelf, searchShelf, type ShelfDraft} from './shelf'
 import {lookup, norm, suggestedIdentifier, titleIndex} from './query'
 import {languageNames as languages} from './languages'
 import {Collections,type Coverage} from './Collections'
@@ -171,12 +171,19 @@ function ContributorList({role, names}: {role: 'Author' | 'Editor', names: strin
   return <p><strong>{label}</strong> {nameList(names)}</p>
 }
 
-function Details({ member, work, entry, recovery, onDraft, save, remove, ask, close }: Omit<Props, 'entries' | 'shelf'> & {
-  work: Work, entry?: Entry, close: () => void
+function Details({ member, work, saved, recovery, onDraft, save, remove, ask, close }: Omit<Props, 'entries' | 'shelf'> & {
+  work: Work, saved: ReturnType<typeof indexShelf>, close: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const [matchingIds, setMatchingIds] = useState<string[]>()
+  const [choice, setChoice] = useState<string>()
+  const matches = saved.matches(work, matchingIds)
+  const single = matches.length === 1 ? matches[0] : undefined
   // A shelf refresh must never silently rebase an open draft.
-  const [base, setBase] = useState(recovery ? recovery.base : entry)
+  const [base, setBase] = useState(recovery ? recovery.base : single)
+  const target = base?.work.id ?? choice
+  const entry = target ? saved.byId.get(target) : single
+  const needsChoice = !target && matches.length > 1
   const [notes, setNotes] = useState(recovery?.notes ?? entry?.notes ?? '')
   const [status, setStatus] = useState<Entry['status']>(recovery?.status ?? entry?.status ?? 'Want to read')
   const [saving, setSaving] = useState(false)
@@ -184,7 +191,7 @@ function Details({ member, work, entry, recovery, onDraft, save, remove, ask, cl
   const [manualCopy, setManualCopy] = useState(false)
   const [pending, setPending] = useState<'remove' | 'review' | 'discard' | 'ask'>()
   const dirty = notes !== (base?.notes ?? '') || status !== (base?.status ?? 'Want to read')
-  const conflict = base?.revision !== entry?.revision
+  const conflict = base?.work.id !== entry?.work.id || base?.revision !== entry?.revision
   // A background request can expire the session and unmount this dialog.
   // Snapshot edits before paint and clear only on a clean edit or explicit close.
   useLayoutEffect(() => {
@@ -214,16 +221,17 @@ function Details({ member, work, entry, recovery, onDraft, save, remove, ask, cl
     close()
     if (next === 'ask') ask(work)
   }
-  function review(keepDraft: boolean) {
+  function review(keepDraft: boolean, latest = entry) {
     if (!keepDraft) {
-      setNotes(entry?.notes ?? '')
-      setStatus(entry?.status ?? 'Want to read')
+      setNotes(latest?.notes ?? '')
+      setStatus(latest?.status ?? 'Want to read')
     }
-    setBase(entry)
+    setBase(latest)
+    setChoice(undefined)
     setNotice('')
   }
   async function update(deleting = false) {
-    if (saving || conflict) return
+    if (saving || conflict || needsChoice) return
     setSaving(true)
     setNotice('')
     try {
@@ -232,11 +240,16 @@ function Details({ member, work, entry, recovery, onDraft, save, remove, ask, cl
         await remove(base)
         if (dialog.current) close()
       } else {
-        const entries = await save({ ...(base ?? initialEntry(work)), notes, status })
-        setBase(entries.find(item => item.work.id === work.id))
+        const submitted = { ...(base ?? initialEntry(work)), notes, status }
+        const entries = await save(submitted)
+        setBase(entries.find(item => item.work.id === submitted.work.id))
+        setMatchingIds(undefined)
         setNotice('Saved to your bookshelf.')
       }
-    } catch (error) { if (!(error instanceof ShelfConflict)) setNotice(errorText(error)) }
+    } catch (error) {
+      if (error instanceof ShelfConflict) setMatchingIds(error.matchingIds)
+      else setNotice(errorText(error))
+    }
     finally { setSaving(false) }
   }
   async function copy() {
@@ -282,6 +295,17 @@ function Details({ member, work, entry, recovery, onDraft, save, remove, ask, cl
       </div>
       {manualCopy && <textarea aria-label="Citation" readOnly onFocus={e => e.target.select()} value={citation(work)} />}
       <div className="la-note">
+        {needsChoice ? <div className="la-review">
+          <strong>This PDF has more than one saved record. Choose which notes to edit.</strong>
+          {dirty && <span>Your draft will stay open for comparison.</span>}
+          {matches.map(item => <button type="button" key={item.work.id} className="la-btn"
+            onClick={() => dirty ? setChoice(item.work.id) : review(false, item)}>
+            Edit saved record · {item.work.source} · {item.work.id}
+          </button>)}
+        </div> : <>
+        {entry && entry.work.id !== work.id && <span className="la-review">
+          This PDF is saved under {entry.work.source} · {entry.work.id}. Changes apply to that bookshelf entry.
+        </span>}
         <label className="la-status">Reading status
           <select value={status} disabled={saving} onChange={e => { setStatus(e.target.value as Entry['status']); setNotice('') }}>
             {statuses.map(item => <option key={item}>{item}</option>)}
@@ -311,6 +335,7 @@ function Details({ member, work, entry, recovery, onDraft, save, remove, ask, cl
           {entry && <button className="la-link" onClick={() => setPending('remove')} disabled={saving || conflict}><Trash2 />Remove</button>}
           {notice && <span role="status">{notice}</span>}
         </div>
+        </>}
       </div>
       {work.description && <p className="la-description">{work.description}</p>}
       <dl>{properties.map(([label, value]) =>
@@ -372,7 +397,7 @@ function Catalog({ member, shelf, entries, recovery, onDraft, save, remove, ask 
   const titleOnly = !shelf && filters.source === titleIndex
   const hasTitleIndex = (coverage?.index?.count ?? 0) > 0 && (!kind || kind === 'nonfiction')
   const visibleFilters = (Object.keys(filters) as (keyof Filters)[]).filter(key => filters[key] && (key!=='source'||shelf))
-  const saved = useMemo(() => new Map(entries.map(e => [e.work.id, e])), [entries])
+  const saved = useMemo(() => indexShelf(entries), [entries])
   const params = useMemo(() => ({ kind, ...filters, q: query, page, sort, cursors:bookmarks.current.get(page) }), [kind, filters, query, page, sort])
   const shown = useMemo(() => shelf ? searchShelf(entries, params) : results.items, [shelf, entries, params, results])
 
@@ -463,7 +488,7 @@ function Catalog({ member, shelf, entries, recovery, onDraft, save, remove, ask 
     top.current?.scrollIntoView({ block: 'start' })
   }
   async function bookmark(work: Work) {
-    if (saved.has(work.id)) {
+    if (saved.matches(work).length) {
       setDetail(work)
       return
     }
@@ -645,7 +670,7 @@ function Catalog({ member, shelf, entries, recovery, onDraft, save, remove, ask 
       </div>
       : <div className={grid ? 'la-grid' : 'la-list'}>
         {shown.map(work => {
-          const entry = saved.get(work.id)
+          const [entry] = saved.matches(work)
           const bookmarkLabel = entry ? 'Edit saved work' : 'Save to bookshelf'
           return <article className="la-item" key={work.id}>
             <button className="la-open" aria-label={'Details for ' + work.title} onClick={() => setDetail(work)}>
@@ -666,7 +691,7 @@ function Catalog({ member, shelf, entries, recovery, onDraft, save, remove, ask 
         })}
       </div>}
     {pager}
-    {detail && <Details key={detail.id} member={member} work={detail} entry={saved.get(detail.id)} save={save} remove={remove}
+    {detail && <Details key={detail.id} member={member} work={detail} saved={saved} save={save} remove={remove}
       recovery={recovery} onDraft={onDraft} ask={ask} close={() => {onDraft(); setDetail(undefined)}} />}
   </div>
 }

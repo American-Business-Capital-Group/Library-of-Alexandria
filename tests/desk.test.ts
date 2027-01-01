@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
-import { before, test } from 'node:test'
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { before, test, type TestContext } from 'node:test'
 import type { Desk, Entry, Quote, Results } from '../src/types.js'
 
 // node --test runs this file in its own process. Set these before importing
@@ -14,6 +17,8 @@ process.env.LIBRARY_KEY = randomBytes(32).toString('hex')
 const { hash } = await import('../server/auth.js')
 const { opaque, read, write } = await import('../server/store.js')
 const { desk } = await import('../server/desk.js')
+const { invalidateEditions } = await import('../server/editions.js')
+const { heldDigests } = await import('../server/publication-holds.js')
 const origin = 'https://library.example.test'
 const endpoint = origin + '/api/desk'
 const standard = { origin, 'Content-Type':'application/json', 'X-Library':'desk' }
@@ -189,6 +194,104 @@ test('two simultaneous saves based on the same revision have one winner',async()
   const entries=(await ok<Desk>(await send('session',{},cookie))).entries
   for(const reply of replies)assert.deepEqual((await reply.json()).entries,entries)
   assert.ok(['A','B'].includes(entries[0].notes))
+})
+
+function reviewedShelf(t:TestContext){
+  const root=mkdtempSync(join(tmpdir(),'alexandria-shelf-'))
+  const previous=process.env.OPENALEX_DIRECTORY
+  t.after(()=>{
+    invalidateEditions()
+    if(previous===undefined)delete process.env.OPENALEX_DIRECTORY
+    else process.env.OPENALEX_DIRECTORY=previous
+    rmSync(root,{recursive:true,force:true})
+  })
+  const copy={sha256:'a'.repeat(64),pages:50,bytes:120000,credit:'Reviewed test edition',
+    license:'CC BY 4.0',licenseUrl:'https://creativecommons.org/licenses/by/4.0/'}
+  const directory={...sample.work,id:'doab:32274',source:'Directory of Open Access Books'}
+  const textbook={...sample.work,id:'otl:803',source:'Open Textbook Library',kind:'textbook' as const,title:'Textbook title'}
+  const alex={...sample.work,id:'oa:W6432123456',source:'OpenAlex',identifiers:['W6432123456']}
+  const held={...directory,id:'doab:99003'}
+  const heldAlex={...alex,id:'oa:W6432123457',identifiers:['W6432123457']}
+  mkdirSync(join(root,'fulltext'))
+  writeFileSync(join(root,'fulltext','catalog.json'),JSON.stringify([
+    {...directory,copy,identifiers:alex.identifiers},
+    {...held,copy:{...copy,sha256:heldDigests()[0]},identifiers:heldAlex.identifiers}
+  ]))
+  process.env.OPENALEX_DIRECTORY=root
+  invalidateEditions()
+  return {directory,textbook,alex,copy,held,heldAlex}
+}
+
+test('simultaneous saves of one reviewed PDF under different IDs return the winning shelf entry',async t=>{
+  const {directory,textbook,copy}=reviewedShelf(t)
+  const {credentials,cookie}=await register('shelf-race','192.0.2.13')
+  const member=credentials.email
+  const replies=await Promise.all([directory,textbook].map(work=>
+    send('save',{...sample,work,member,notes:'Note for '+work.id},cookie)))
+  assert.deepEqual(replies.map(r=>r.status).sort(),[200,409])
+  const entries=(await ok<Desk>(await send('session',{},cookie))).entries
+  assert.equal(entries.length,1)
+  const [saved]=entries
+  assert.equal(saved.work.copy?.sha256,copy.sha256)
+  assert.equal(saved.notes,'Note for '+saved.work.id)
+  assert.ok(saved.revision)
+  for(const reply of replies){
+    const body=await reply.json()
+    assert.deepEqual(body.entries,entries)
+    if(reply.status===409){
+      assert.ok(body.error)
+      assert.deepEqual(body.matchingIds,[saved.work.id])
+    }
+  }
+})
+
+test('existing duplicate PDF notes stay separate during conflict, precise edit and removal',async t=>{
+  const {directory,textbook,alex}=reviewedShelf(t)
+  const {credentials,cookie}=await register('shelf-legacy','192.0.2.14')
+  const member=credentials.email,path='shelves/'+opaque('account:'+member)
+  const originals=[{...sample,work:directory,notes:'Directory notes'},{...sample,work:textbook,notes:'Class notes'}]
+  await write(path,originals)
+  const entries=(await ok<Desk>(await send('session',{},cookie))).entries
+  const conflict=await send('save',{...sample,work:alex,member},cookie)
+  assert.equal(conflict.status,409)
+  const body=await conflict.json()
+  assert.ok(body.error)
+  assert.deepEqual(body.entries,entries)
+  assert.deepEqual(body.matchingIds.sort(),[directory.id,textbook.id])
+  assert.deepEqual((await read<Entry[]>(path))?.value,originals)
+  const [first,second]=entries
+  const [updated,kept]=(await ok<Desk>(await send('save',{...second,notes:'Updated class notes',member},cookie))).entries
+  assert.equal(updated.work.id,textbook.id)
+  assert.equal(updated.notes,'Updated class notes')
+  assert.notEqual(updated.revision,second.revision)
+  assert.deepEqual(kept,first)
+  const removal={member,id:textbook.id,revision:second.revision}
+  assert.equal((await send('remove',removal,cookie)).status,409)
+  const left=await ok<Desk>(await send('remove',{...removal,revision:updated.revision},cookie))
+  assert.deepEqual(left.entries,[first])
+  assert.deepEqual((await read<Entry[]>(path))?.value,[originals[0]])
+})
+
+test('PDF duplicate checks ignore client claims, matching titles, withheld files and other readers',async t=>{
+  const {directory,textbook,alex,copy,held,heldAlex}=reviewedShelf(t)
+  const a=await register('shelf-private-a','192.0.2.15'),b=await register('shelf-private-b','192.0.2.16')
+  const member=a.credentials.email
+  await ok(await send('save',{...sample,work:directory,member},a.cookie))
+  const other=await ok<Desk>(await send('save',{...sample,work:textbook,member:b.credentials.email,notes:'Other reader'},b.cookie))
+  assert.equal(other.entries.length,1)
+  const switched=await send('save',{...sample,work:alex,member},b.cookie)
+  assert.equal(switched.status,409)
+  assert.deepEqual(Object.keys(await switched.json()),['error'])
+  for(const work of [sample.work,held,heldAlex]){
+    const result=await ok<Desk>(await send('save',{...sample,work:{...work,copy},member},a.cookie))
+    assert.equal(result.entries[0].work.copy,undefined)
+  }
+  const conflict=await send('save',{...sample,work:{...alex,copy:{...copy,sha256:'b'.repeat(64)}},member},a.cookie)
+  assert.equal(conflict.status,409)
+  const body=await conflict.json()
+  assert.deepEqual(body.matchingIds,[directory.id])
+  assert.equal(body.entries.length,4)
+  assert.deepEqual((await ok<Desk>(await send('session',{},b.cookie))).entries,other.entries)
 })
 
 test('quote validation and status changes stay inside the owner workflow', async () => {

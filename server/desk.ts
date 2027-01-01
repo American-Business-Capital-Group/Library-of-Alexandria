@@ -84,6 +84,18 @@ export async function desk(req:Request,ip:string){
     const items=current.filter(e=>e.work.id!==target)
     if(next)items.unshift({...next,revision:randomUUID()})
     if(Buffer.byteLength(JSON.stringify(items))>3000000)throw new Problem(413,'Your bookshelf is full. Export and remove older titles first.')
+    // Resolve the proposed addition and this member's shelf from one active
+    // manifest. Repeat on a concurrent write. Never retarget an edit or delete.
+    const view=next && !saved && current.length ? await shelfView(items) : undefined
+    if(view?.[0].work.copy){
+     const digest=view[0].work.copy.sha256
+     const entries=view.slice(1)
+     const matchingIds=entries.filter(e=>e.work.copy?.sha256===digest).map(e=>e.work.id)
+     if(matchingIds.length)return json({
+      error:'This PDF is already on your bookshelf. Open the saved record to review your notes.',
+      entries,matchingIds
+     },409)
+    }
     try{await write(path,items,row?.version)}
     catch(e){
      // A simultaneous edit to a different title can be safely merged once
@@ -91,7 +103,7 @@ export async function desk(req:Request,ip:string){
      if(e instanceof Conflict&&!attempt)continue
      throw e
     }
-    return json({entries:await shelfView(items)})
+    return json({entries:view??await shelfView(items)})
    }
   }
   if(action==='quote'){

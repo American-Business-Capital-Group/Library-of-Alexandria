@@ -87,6 +87,15 @@ try {
   assert.equal(hit.items[0].copy.sha256,sha256)
   const hostedHint=await post('search',{q:'DOAB:11',suggest:true})
   assert.equal(hostedHint.items[0].copy.sha256,sha256)
+  const original={member:profile.email,work:hit.items[0],notes:'First source',status:'Reading',savedAt:new Date().toISOString()}
+  const {entries:[savedPdf]}=await post('save',original)
+  const openAlex={...title,id:'oa:'+lookup.openalex,source:'OpenAlex',identifiers:[lookup.openalex],copy:undefined}
+  const duplicate=await post('save',{...original,work:openAlex,notes:'New draft'},409)
+  assert.deepEqual(duplicate.matchingIds,[title.id])
+  assert.deepEqual(duplicate.entries,[savedPdf])
+  assert.deepEqual((await post('session')).entries,[savedPdf])
+  assert.deepEqual((await post('remove',{member:profile.email,id:title.id,revision:savedPdf.revision})).entries,[])
+  console.log('Passed Worker cross-catalog PDF duplicate protection and note preservation.')
   // Test real language bindings (including the largest set) on synthetic
   // catalog data in the isolated database. Keep dotted handles separate.
   await DB.prepare("INSERT INTO doab_books(handle,title,isbn) VALUES ('98693.3','Test A','9788024654751'),('188231','Test B','9781805832744'),('71541.2','Test C','9791280325013')").run()

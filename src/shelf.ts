@@ -3,6 +3,34 @@ import type {Entry, SearchInput, Work} from './types.js'
 
 type ShelfInput = SearchInput & {status?: Entry['status']}
 
+// Build a fresh index for this member's current shelf. Only the authenticated
+// server attaches a verified copy. Bibliographic similarity is insufficient.
+export function indexShelf(entries: readonly Entry[]) {
+  const byId = new Map<string, Entry>()
+  const byPdf = new Map<string, Entry[]>()
+  const digest = (w: Work) => w.kind !== 'paper' && w.copy && /^[a-f0-9]{64}$/.test(w.copy.sha256)
+    ? w.copy.sha256 : undefined
+  for (const entry of entries) {
+    byId.set(entry.work.id, entry)
+    const key = digest(entry.work)
+    if (key) {
+      const records = byPdf.get(key)
+      if (records) records.push(entry)
+      else byPdf.set(key, [entry])
+    }
+  }
+  function matches(work: Work, matchingIds?: readonly string[]): Entry[] {
+    const exact = byId.get(work.id)
+    if (exact) return [exact]
+    // A restored draft may no longer have file metadata. The save response
+    // can identify the corresponding entries on this member's current shelf.
+    if (matchingIds) return matchingIds.flatMap(id => byId.get(id) ?? [])
+    const key = digest(work)
+    return key ? byPdf.get(key) ?? [] : []
+  }
+  return {byId, matches}
+}
+
 export type ShelfDraft = Pick<Entry, 'work' | 'notes' | 'status'> & {
   member: string
   base?: Entry
@@ -12,9 +40,12 @@ export type ShelfDraft = Pick<Entry, 'work' | 'notes' | 'status'> & {
 // (including an absent work) so a concurrent save or deletion still needs review.
 export function resumeDraft(draft: ShelfDraft | undefined, member: string, entries: readonly Entry[]): ShelfDraft | undefined {
   if (!draft || !member || draft.member !== member) return
-  const current = entries.find(entry => entry.work.id === draft.work.id)
+  // Return to the saved record even if the draft began in another catalog.
+  // A different entry for the same PDF must never inherit its revision.
+  const target = draft.base?.work ?? draft.work
+  const current = entries.find(entry => entry.work.id === target.id)
   // Hosted copies can be withdrawn while the user is signed out.
-  const work = current?.work ?? {...draft.work, copy: undefined}
+  const work = current?.work ?? {...target, copy: undefined}
   return {...draft, work, base: draft.base && {...draft.base, work}}
 }
 

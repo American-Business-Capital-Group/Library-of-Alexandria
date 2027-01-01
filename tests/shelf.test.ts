@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {resumeDraft, searchShelf, type ShelfDraft} from '../src/shelf.js'
+import {indexShelf, resumeDraft, searchShelf, type ShelfDraft} from '../src/shelf.js'
 import type {Entry, Work} from '../src/types.js'
 
 const book: Work = {
@@ -26,6 +26,45 @@ const ids = (q: string, suggest = false) => searchShelf(shelf, {q, suggest}).map
 
 const member = 'reader@example.invalid'
 const draft: ShelfDraft = {member, work: book, base: {...shelf[0], revision: 'initial'}, notes: '', status: 'Finished'}
+
+const alias: Work = {...book, id:'oa:W123', source:'OpenAlex', title:'Alternate catalog title'}
+test('the shelf matches another catalog only through an active verified PDF', () => {
+  const index = indexShelf(shelf)
+  assert.deepEqual(index.matches(alias),[shelf[0]])
+  assert.equal(index.matches({...alias, copy:undefined}).length,0)
+  assert.equal(index.matches({...alias, kind:'paper'}).length,0)
+  assert.equal(index.matches({...alias, copy:{...book.copy!,sha256:'b'.repeat(64)}}).length,0)
+  const malformed = {...book,copy:{...book.copy!,sha256:'bad'}}
+  assert.deepEqual(indexShelf([{...shelf[0],work:malformed}]).matches({...malformed,id:alias.id}),[])
+  assert.deepEqual(indexShelf([]).matches(alias),[])
+})
+
+test('exact saved IDs take priority and separate notes remain individually addressable', () => {
+  const other = {...shelf[0],work:alias,notes:'Separate notes'}
+  const index = indexShelf([...shelf,other])
+  const third = {...alias,id:'doi:10.14712/9788024654867'}
+  assert.deepEqual(index.matches(third),[shelf[0],other])
+  assert.deepEqual(index.matches(book),[shelf[0]])
+  assert.deepEqual(index.matches(alias),[other])
+  assert.deepEqual(index.matches({...third,copy:undefined},['missing',alias.id]),[other])
+  assert.deepEqual(index.matches(book,[alias.id]),[shelf[0]])
+})
+
+test('resuming an alias edit keeps the original revision even after removal or replacement', () => {
+  const edit = {...draft,work:alias}
+  const replacement = {...shelf[0],work:alias,revision:'initial',notes:'Another entry'}
+  const latest = {...shelf[0],revision:'changed'}
+  const restored = resumeDraft(edit,member,[replacement,latest])
+  assert.equal(restored?.work,latest.work)
+  assert.equal(restored?.base?.revision,'initial')
+  assert.equal(restored?.notes,'')
+  const removed = resumeDraft(edit,member,[replacement])
+  assert.equal(removed?.work.id,book.id)
+  assert.equal(removed?.work.copy,undefined)
+  assert.equal(removed?.base?.work.id,book.id)
+  assert.equal(removed?.base?.notes,shelf[0].notes)
+  assert.equal(resumeDraft(edit,'someone@example.invalid',[latest]),undefined)
+})
 
 test('only the same authenticated reader can resume a draft', () => {
   assert.equal(resumeDraft(undefined, member, shelf), undefined)
