@@ -1,4 +1,5 @@
 import type {Work} from './types.js'
+import {additionalDoi} from './doab-dois.js'
 
 type Credits = NonNullable<Work['contributors']>
 
@@ -56,11 +57,12 @@ export function byline(work: Work) {
 
 export function citation(work: Work) {
   const {authors, editors} = credits(work)
+  const doi=additionalDoi(work) || work.doi
   return [
     work.contributors ? nameList(authors) : authors.join(', '),
     editors.length && 'Edited by ' + nameList(editors),
     work.year && '(' + work.year + ')', work.title, work.publisher,
-    work.doi ? 'https://doi.org/' + work.doi : work.url,
+    doi ? 'https://doi.org/' + doi : work.url,
   ].filter(Boolean).join('. ')
 }
 
@@ -71,6 +73,7 @@ function escape(value: string) {
 export function bibTeX(works: Work[]) {
   return works.map((work, index) => {
     const {authors, editors} = credits(work)
+    const doi=additionalDoi(work) || work.doi
     const names = (values: string[]) => values.map(name => {
       // BibTeX otherwise treats an institutional “and” as a name separator.
       const value = escape(name)
@@ -79,7 +82,7 @@ export function bibTeX(works: Work[]) {
     const fields = {
       title: escape(work.title), author: names(authors), editor: names(editors), year: work.year,
       publisher: work.publisher && escape(work.publisher), isbn: work.isbn && escape(work.isbn),
-      doi: work.doi && escape(work.doi), url: /^https?:\/\//i.test(work.url) && escape(work.url),
+      doi: doi && escape(doi), url: /^https?:\/\//i.test(work.url) && escape(work.url),
     }
     const contents = Object.entries(fields).filter(([, value]) => value)
       .map(([name, value]) => '  ' + name + ' = {' + value + '}').join(',\n')

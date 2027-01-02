@@ -160,6 +160,10 @@ Check the supplemental ISBNs with `python3 -B scripts/doab-isbns.py DOAB.csv .pr
 
 After adding books, run `python3 -B scripts/doab-isbns.py DOAB.csv .private/doab.jsonl --deliveries /path/to/deliveries` to check published ISBNs against the directory. The check skips held copies and unverified batches. For each gap, compare the publisher imprint, directory handle and DOI before adding a verified number to `IMPRINTS`. Receipts stay private and never supply new search terms automatically.
 
+Search for *The empirical base of linguistics* by its publisher DOI `10.17169/langsci.b89.100` or its repository DOI `10.26530/oapen_603356`. Both find the same edition in the directory, hosted collection and saved bookshelf. The details show both numbers. Citation exports use the publisher DOI when the book’s imprint confirms it.
+
+The directory has 78 books with an empty DOI field and a unique DOI link in both download exports. For example, paste `https://doi.org/10.7551/mitpress/12366.001.0001` to find *Wikipedia @ 20*. Check these links with `python3 -B scripts/doab-dois.py DOAB.csv DOAB_KBART_books_with_download_url.tsv .private/doab.jsonl` and `python3 -B scripts/test-doab-dois.py`. Review any changes before regenerating with `--write`. Two additional publisher DOIs in `src/doab-dois.ts` come from reviewed imprints. Check the handle, primary DOI and file digest before updating those entries. Search keys never grant access to a PDF.
+
 ## Verify the hosted collection
 
 Run `node scripts/audit-editions.mjs https://your-library.example` with a member's credentials supplied as one JSON object on standard input. Use a trusted secret manager to pipe the `email` and `password` fields. Keep credentials out of the command line, shell history and repository.

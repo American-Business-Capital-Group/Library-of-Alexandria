@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, Ref } from 'react'
+import {additionalDoi} from './doab-dois.js'
 import {
   ArrowDownUp, Atom, Bookmark, BookMarked, BookOpen,
   ChartNoAxesCombined, Check, ChevronDown, Clipboard, Compass, Dna, Download,
@@ -206,7 +207,8 @@ function Details({ member, work, saved, recovery, onDraft, save, remove, ask, cl
     ['Publisher', work.publisher], ['Year', work.year],
     [work.otherLanguages?.length ? 'Languages' : 'Language',
       work.language && [work.language,...work.otherLanguages || []].map(languageName).join(' · ')],
-    ['ISBN', work.isbn], ['DOI', work.doi], ['Other IDs', identifiers.join(' · ')], ['Source', work.source],
+    ['ISBN', work.isbn], ['DOI', work.doi], [work.doi?'Publisher DOI':'Source DOI', additionalDoi(work)],
+    ['Other IDs', identifiers.join(' · ')], ['Source', work.source],
     ['Subjects', work.subjects.slice(0, 12).join(' · ')],
   ].filter(([,v]) => v)
 

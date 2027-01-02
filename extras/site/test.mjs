@@ -190,6 +190,23 @@ try {
   assert.equal(withTopics.notes,'Topic notes')
   assert.equal((await post('remove',{id:medical.id,revision:withTopics.revision,member:profile.email})).entries.length,0)
   console.log('Passed Worker subject filters, title plus heading matches and existing shelf enrichment.')
+  await DB.prepare(`INSERT INTO doab_books(handle,title,doi,yr,publisher) VALUES
+    ('27605','The empirical base of linguistics','10.26530/oapen_603356',2016,'Language Science Press'),
+    ('27605.1','Other edition','10.26530/oapen_603356',2016,'Other'),
+    ('174275','Das Recht auf angemessene Wohnung','10.38107/072.',2026,'sui generis Verlag'),
+    ('78594','Wikipedia @ 20','',2020,'MIT Press')`).run()
+  const byPublisher={source:directory.source,q:'10.17169/langsci.b89.100'}
+  const byImprint=await post('search',{...byPublisher,yearTo:2016,publisher:'Language Science'})
+  assert.equal(byImprint.sourceTotal,1)
+  assert.equal(byImprint.items[0].id,'doab:27605')
+  assert.equal(byImprint.items[0].doi,'10.26530/oapen_603356')
+  assert.equal(byImprint.items[0].copy,undefined)
+  assert.equal((await post('search',{...byPublisher,pdf:true})).sourceTotal,0)
+  assert.equal((await post('search',{...byPublisher,q:'10.17169/langsci.b89.1',suggest:true})).items[0].id,'doab:27605')
+  assert.equal((await post('search',{...byPublisher,q:'10.38107/072',suggest:true})).items.length,1)
+  assert.equal((await post('search',{...byPublisher,q:'10.38107/072'})).items[0].id,'doab:174275')
+  assert.equal((await post('search',{...byPublisher,q:'https://doi.org/10.7551/mitpress/12366.001.0001'})).items[0].id,'doab:78594')
+  console.log('Passed Worker publisher DOIs, resolver links, prefix suggestions, exact handles and access isolation.')
   const number={source:directory.source,q:'W3007972327'}
   const hint=await post('search',{...number,q:'W300797',suggest:true})
   const identified=await post('search',number)

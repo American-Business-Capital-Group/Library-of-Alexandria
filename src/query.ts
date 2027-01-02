@@ -4,6 +4,7 @@ import {findIsbn, isbnRE, normalizeIsbn} from './isbn.js'
 import {languages, shortCodes} from './languages.js'
 import {textbookLink} from './textbook-links.js'
 import {mergePaper} from './paper.js'
+import {matchingDoi} from './doab-dois.js'
 const OL = 'Open Library'
 export const titleIndex = 'OpenAlex title index'
 const arxivRE = /^(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z-]+)?\/\d{7})(?:v\d+)?$/i
@@ -162,7 +163,7 @@ function localMatch(w:Work,q:Query) {
     const number=oclcNumber(id)
     return q.suggest ? number?.startsWith(q.key.value) : number===q.key.value
   })
-  if(q.key.type==='doi') return q.suggest ? w.doi?.toLowerCase().startsWith(q.key.value) : w.doi?.toLowerCase()===q.key.value
+  if(q.key.type==='doi') return !!matchingDoi(w,q.key.value,q.suggest)
   if(recordTypes.has(q.key.type))return !!recordId(w,q.key,!!q.suggest)
   const ids = [w.doi,w.isbn,...w.identifiers||[]].filter(Boolean).join(' ')
   if(q.key.type!=='text'){
@@ -194,7 +195,10 @@ export function suggestedIdentifier(work:Work, key:Query['key']) {
     const id=work.identifiers?.map(oclcNumber).find(n=>n?.startsWith(key.value))
     if(id)return 'OCLC:'+id
   }
-  if(key.type==='doi' && work.doi?.toLowerCase().startsWith(key.value) && work.doi.length<=160)return work.doi
+  if(key.type==='doi'){
+    const doi=matchingDoi(work,key.value,true)
+    if(doi && doi.length<=160)return doi
+  }
   if(key.type==='isbn')return findIsbn([work.isbn||'',...work.identifiers||[]].map(normalizeIsbn),key.value,true)
 }
 

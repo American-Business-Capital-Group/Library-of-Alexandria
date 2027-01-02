@@ -8,6 +8,7 @@ import {doabLanguages,languageHandles} from './doab-languages.js'
 import {contributorHandles,directoryContributors} from './doab-contributors.js'
 import {extraIsbns,isbnHandles} from './doab-isbns.js'
 import {directorySubjects,subjectHandles} from './doab-subjects.js'
+import {directoryDoiMatches} from '../src/doab-dois.js'
 import {findIsbn,isbnRE,isbnTerms} from '../src/isbn.js'
 import {norm,httpsUrl, type Query, type Page} from './catalog.js'
 
@@ -86,9 +87,17 @@ export async function indexedDoab(i:Query,localOnly=false,pdfs?:PdfIndex):Promis
   }
   else if(i.key.type==='doi'){
     term(i.key.value,'doi')
-    // FTS tokenizes punctuation. Keep DOI order and separators significant.
-    where.push(i.suggest?'instr(doi,?)=1':'doi=?')
+    // FTS narrows candidates only. Keep punctuation significant, check
+    // the exact handle and primary DOI, and count each edition just once.
+    const exact=i.suggest?'instr(doi,?)=1':'doi=?'
+    const extra=directoryDoiMatches(i.key.value,i.suggest)
     parameters.push(i.key.value)
+    if(extra.length){
+      const handles=extra.map(row=>'"'+row.handle+'"').join(' OR ')
+      terms.splice(0,terms.length,'(('+terms.join(' AND ')+') OR handle:('+handles+'))')
+      where.push('('+exact+" OR (handle||'|'||coalesce(doi,'')) IN (SELECT value FROM json_each(?)))")
+      parameters.push(JSON.stringify(extra.map(row=>row.handle+'|'+row.primary)))
+    }else where.push(exact)
   }else if(i.key.type==='doab') {
     term(i.key.value,'handle')
     where.push(i.suggest?'handle LIKE ?':'handle=?'); parameters.push(i.key.value+(i.suggest?'%':''))
