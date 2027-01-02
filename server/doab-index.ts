@@ -7,6 +7,7 @@ import {doab} from './doab.js'
 import {doabLanguages,languageHandles} from './doab-languages.js'
 import {contributorHandles,directoryContributors} from './doab-contributors.js'
 import {extraIsbns,isbnHandles} from './doab-isbns.js'
+import {directorySubjects,subjectHandles} from './doab-subjects.js'
 import {findIsbn,isbnRE,isbnTerms} from '../src/isbn.js'
 import {norm,httpsUrl, type Query, type Page} from './catalog.js'
 
@@ -95,7 +96,20 @@ export async function indexedDoab(i:Query,localOnly=false,pdfs?:PdfIndex):Promis
   else return {items:[],more:false,total:0}
   if(i.q && !terms.length && !join && !where.length) return {items:[],more:false,total:0}
   if(i.author) term(i.author,'credit',true)
-  if(i.subject) term(i.subject,'title')
+  if(i.subject){
+    // Require each word in the title or a classification heading. A title
+    // match may supply one word and a heading another. Keep both routes in
+    // the same predicate for COUNT, page boundaries and suggestions.
+    const parts=[...new Set(norm(i.subject).split(' ').filter(Boolean))]
+    for(const part of parts){
+      if(parts.some(other=>other!==part && other.startsWith(part)))continue
+      const handles=subjectHandles(part)
+      if(!handles.length){term(part,'title');continue}
+      where.push('(handle IN (SELECT value FROM json_each(?)) OR doab_books.rowid IN '+
+        '(SELECT rowid FROM doab_books WHERE doab_books MATCH ?))')
+      parameters.push(JSON.stringify(handles),'title:"'+part+'"*')
+    }
+  }
   if(i.publisher) term(i.publisher,'publisher')
   if(terms.length){where.push('doab_books MATCH ?'); parameters.push(terms.join(' AND '))}
   if(i.yearFrom){where.push('yr>=?'); parameters.push(i.yearFrom)}
@@ -128,7 +142,7 @@ export async function indexedDoab(i:Query,localOnly=false,pdfs?:PdfIndex):Promis
     return {id:'doab:'+handle,title:String(r.title),source,kind:'nonfiction',open,...doabLanguages(handle),
       url:directoryUrl(handle),
       authors:r.credit?[String(r.credit)]:[],...directoryContributors(handle,String(r.credit||'')),
-      subjects:[],pdf:open?httpsUrl(r.pdf):undefined,
+      subjects:directorySubjects(handle),pdf:open?httpsUrl(r.pdf):undefined,
       doi:r.doi?String(r.doi):undefined,isbn,publisher:r.publisher?String(r.publisher):undefined,
       year:Number(r.yr)||undefined,identifiers:['DOAB:'+handle,...codes.filter(x=>x!==isbn)].slice(0,40),
       description:open?undefined:chapterNotice}

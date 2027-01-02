@@ -175,6 +175,21 @@ try {
   assert.ok(otherIsbn.items[0].identifiers.includes('9781805119197'))
   assert.equal((await post('search',{source:directory.source,q:'978',suggest:true})).items.filter(w=>w.id==='doab:188206').length,1)
   console.log('Passed Worker supplemental ISBNs, suggestions, filtered totals and OCLC separation.')
+  await DB.prepare(`INSERT INTO doab_books(handle,title,credit,yr,publisher) VALUES
+    ('32527','The Ethics of Medical Data Donation','Floridi, Luciano (ed.)',2019,'Springer Nature')`).run()
+  const classified=await post('search',{source:directory.source,q:'ethics',subject:'Political economy',yearFrom:2019})
+  assert.equal(classified.sourceTotal,1)
+  const [medical]=classified.items
+  assert.equal(medical.id,'doab:32527')
+  assert.ok(medical.subjects.includes('Political economy'))
+  assert.equal((await post('search',{source:directory.source,q:'DOAB:32527',subject:'health medical'})).sourceTotal,1)
+  assert.equal((await post('search',{source:directory.source,q:'DOAB:32527',subject:'music'})).sourceTotal,0)
+  const {entries:[withTopics]}=await post('save',{member:profile.email,work:{...medical,subjects:[]},
+    status:'Reading',notes:'Topic notes',savedAt:new Date().toISOString()})
+  assert.deepEqual(withTopics.work.subjects,medical.subjects)
+  assert.equal(withTopics.notes,'Topic notes')
+  assert.equal((await post('remove',{id:medical.id,revision:withTopics.revision,member:profile.email})).entries.length,0)
+  console.log('Passed Worker subject filters, title plus heading matches and existing shelf enrichment.')
   const number={source:directory.source,q:'W3007972327'}
   const hint=await post('search',{...number,q:'W300797',suggest:true})
   const identified=await post('search',number)

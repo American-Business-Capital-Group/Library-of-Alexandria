@@ -344,7 +344,12 @@ function Details({ member, work, saved, recovery, onDraft, save, remove, ask, cl
       </div>
       {work.description && <p className="la-description">{work.description}</p>}
       <dl>{properties.map(([label, value]) =>
-        <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+          <div key={label}><dt>{label}</dt><dd>{value}
+            {label==='Subjects' && work.subjects.length>12 && <details>
+              <summary>{work.subjects.length-12} more {work.subjects.length===13?'subject':'subjects'}</summary>
+              {work.subjects.slice(12).join(' · ')}
+            </details>}
+          </dd></div>)}</dl>
     </div>
     {pending && <ConfirmAction
       question={pending === 'remove' ? 'Remove this work and its notes from your bookshelf?'

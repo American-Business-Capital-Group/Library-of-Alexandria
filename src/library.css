@@ -360,6 +360,7 @@
 .la-detail dl div { display: grid; grid-template-columns: 95px 1fr; gap: 12px; }
 .la-detail dt { color: var(--muted); }
 .la-detail dd { color: var(--ink); }
+.la-detail dd summary { cursor: pointer; font-weight: 600; margin-top: 5px; }
 
 @container (min-width: 1180px) {
   .la-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }

@@ -3,6 +3,7 @@ import {editionLanguage} from './edition-languages.js'
 import {doabLanguages} from './doab-languages.js'
 import {directoryContributors} from './doab-contributors.js'
 import {extraIsbns} from './doab-isbns.js'
+import {directorySubjects} from './doab-subjects.js'
 import {directoryAccess} from '../src/doab-access.js'
 import type { Entry, Results, SearchInput, Work } from '../src/types.js'
 import {lookup,localMatch,matches,norm,rank,isbnRE,type Query} from '../src/query.js'
@@ -41,6 +42,9 @@ export function hostedSearch(input:SearchInput,records:Map<string,Work>):Results
   const q=input.q.trim()
   const i:Query={...input,q,source:undefined,page:input.suggest?1:input.page||1,key:lookup(q,!!input.suggest)}
   const found=Array.from(records.values()).map(w=>{
+    if(w.id.startsWith('doab:') && w.source==='Directory of Open Access Books' && w.kind!=='paper'){
+      w={...w,subjects:directorySubjects(w.id.slice(5),w.subjects)}
+    }
     if(w.id!=='doab:32274')return w
     const textbook=i.kind==='textbook' || (!i.kind && i.key.type==='otl')
     return {...w,kind:textbook?'textbook' as const:w.kind,identifiers:[...w.identifiers||[],'OTL:803']}
@@ -213,6 +217,9 @@ export async function withEditions(items:Entry[]){
       // Only restore metadata for the indexed directory entry. A publisher
       // record and its verified PDF may carry different, edition-specific credits.
       const canonical=work.url==='https://directory.doabooks.org/handle/20.500.12854/'+handle
+      if(work.kind!=='paper' && (canonical || work.copy)){
+        work={...work,subjects:directorySubjects(handle,work.subjects)}
+      }
       const extra=canonical && work.authors.length<=1?directoryContributors(handle,work.authors[0]||''):{}
       work={...work,...doabLanguages(handle),...extra}
       const codes=canonical?extraIsbns(handle):[]
