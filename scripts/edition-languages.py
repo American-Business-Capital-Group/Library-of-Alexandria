@@ -28,7 +28,7 @@ CORRECTIONS = {
 UNRESOLVED = {"doab:98523", "doab:182544"}
 
 
-def published(folder):
+def published_books(folder):
     held = set(re.findall(r"[0-9a-f]{64}", (SERVER / "publication-holds.ts").read_text("utf8")))
     editions = {}
     for path in sorted(folder.glob("*/published.json")):
@@ -48,10 +48,15 @@ def published(folder):
                 continue
             if key in editions or not re.fullmatch("[0-9a-f]{64}", digest):
                 raise ValueError(f"Duplicate or invalid edition {key}")
-            editions[key] = (work.get("doi", ""), digest)
+            editions[key] = work
     if not editions:
         raise ValueError("No published DOAB editions found")
     return editions
+
+
+def published(folder):
+    return {key: (work.get("doi", ""), work["copy"]["sha256"])
+            for key, work in published_books(folder).items()}
 
 
 def doi(value):

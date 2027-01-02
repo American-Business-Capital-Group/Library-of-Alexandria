@@ -26,6 +26,23 @@ def row(handle, relation="", bitstream="", doi="10.1234/example"):
 
 
 class IsbnTest(unittest.TestCase):
+    def test_published_coverage_checks_the_right_handle_and_doi_without_importing(self):
+        books, installed = load_catalog([book("2", "9781936126460"), book("2.1")])
+        supplements = {"2": ["9783946234029"]}
+        record = {"doi": "10.1234/example", "isbn": "193612646X",
+                  "identifiers": ["OCLC:945783708", "W123", "9783946234029"]}
+        check = script["check_published"]
+        self.assertEqual(check({"doab:2": record}, books, installed, supplements), 2)
+        with self.assertRaisesRegex(ValueError, "doab:2.1"):
+            check({"doab:2.1": record}, books, installed, supplements)
+        with self.assertRaisesRegex(ValueError, "DOI"):
+            check({"doab:2": {**record, "doi": "10.1234/other"}}, books, installed, supplements)
+        with self.assertRaisesRegex(ValueError, "Invalid published ISBN"):
+            check({"doab:2": {**record, "isbn": "9783946234020"}}, books, installed, supplements)
+        with self.assertRaisesRegex(ValueError, "9783946234029"):
+            check({"doab:2": record}, books, installed, {})
+        self.assertEqual(installed, {"2": {"9781936126460"}, "2.1": set()})
+
     def test_full_fields_and_checksums_only(self):
         self.assertEqual(isbn(" 1-936126-46-x "), "193612646X")
         self.assertEqual(isbn("978–3–030–11373–5"), "9783030113735")

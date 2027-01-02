@@ -147,9 +147,13 @@ The same CSV supplies 116,096 additional author and editor credits across 48,386
 
 Check the contributor index with `python3 -B scripts/doab-contributors.py DOAB.csv .private/doab.jsonl --kbart DOAB_KBART_books.tsv` and run `python3 -B scripts/test-doab-contributors.py` for the offline tests. The check rejects mismatched editions and primary credits. Review the source data before regenerating with `--write` and rebuilding both indexes. Credit quality depends on the directory export. A duplicate name and a standalone DOI were excluded from the supplemental records.
 
-The directory includes 7,090 additional ISBNs across 4,442 records. Try `9783030113735` or `3030113736` for *Constructing Roma Migrants*. An ISBN search ignores numbers tagged as OCLC control numbers. Use `OCLC:1103257203` to find the same edition by its control number. Opening a saved directory entry restores the extra ISBNs without changing your notes.
+The directory includes 7,099 additional ISBNs across 4,451 records. Try `9783030113735` or `3030113736` for *Constructing Roma Migrants*. An ISBN search ignores numbers tagged as OCLC control numbers. Use `OCLC:1103257203` to find the same edition by its control number. Opening a saved directory entry restores the extra ISBNs without changing your notes.
 
-Check the supplemental ISBNs with `python3 -B scripts/doab-isbns.py DOAB.csv .private/doab.jsonl` and `python3 -B scripts/test-doab-isbns.py`. The index combines 7,084 ISBNs from directory metadata with six confirmed in publisher imprints. The generator excludes 425 ambiguous associations in this snapshot. When replacing the directory, check the imprints, regenerate with `--write` using matching exports and rebuild the app. These identifiers add search terms and do not authorize hosting a file.
+In the Directory of Open Access Books, search for *The empirical base of linguistics* using the digital ISBN `9783946234029`, its equivalent `394623402X` or the paperback ISBN `9783946234043`. All three lead to the same directory entry. The result shows the matching ISBN and retains the other format in its identifiers.
+
+Check the supplemental ISBNs with `python3 -B scripts/doab-isbns.py DOAB.csv .private/doab.jsonl` and `python3 -B scripts/test-doab-isbns.py`. The index combines 7,084 ISBNs from directory metadata with 15 confirmed in publisher imprints. The generator excludes 425 ambiguous associations in this snapshot. When replacing the directory, check the imprints, regenerate with `--write` using matching exports and rebuild the app. These identifiers add search terms and do not authorize hosting a file.
+
+After adding books, run `python3 -B scripts/doab-isbns.py DOAB.csv .private/doab.jsonl --deliveries /path/to/deliveries` to check published ISBNs against the directory. The check skips held copies and unverified batches. For each gap, compare the publisher imprint, directory handle and DOI before adding a verified number to `IMPRINTS`. Receipts stay private and never supply new search terms automatically.
 
 ## Verify the hosted collection
 
@@ -171,4 +175,4 @@ For hosted builds see [the Worker instructions](extras/site/README.md). The opti
 
 The source code is available under the [MIT License](LICENSE). American Business Capital Group, Inc. retains its name, badge and brand rights. Replace branding when distributing an independent service. Fonts, model weights, linked publications and datasets retain their own licenses. The app includes no full-text archive, production records, administrator credentials or model weights.
 
-The Library of Alexandria v1.26 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved
+The Library of Alexandria v1.27 · Artificial Intelligence Designed Exclusively by the American Business Capital Group, Inc. © 2026 All Rights Reserved

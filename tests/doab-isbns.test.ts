@@ -32,6 +32,12 @@ test('publisher ISBNs support exact search, typeahead, filters and existing book
     ('188206','Authors at Work','Ferrand, Nathalie (ed.)',2026,'9781805119197','9781805119227 9781805119210','Open Book Publishers'),
     ('99927.4','Dotted edition','Author',2020,NULL,NULL,'Press'),
     ('99927.40','Different edition','Author',2020,NULL,NULL,'Press');`)
+  db.exec(`INSERT INTO doab_batches VALUES ('imprints',2);
+    INSERT INTO doab_books(handle,title,credit,yr,isbn,codes,publisher,doi,pdf) VALUES
+    ('27605','The empirical base of linguistics','Carson T. Schütze',2016,'9783946234043',
+      'OCLC:945783708','Language Science Press','10.26530/oapen_603356','https://example.org/book.pdf'),
+    ('32527','The Ethics of Medical Data Donation','Jenny Krutzinna',2019,'',
+      'OCLC:1083307414','Springer','10.1007/978-3-030-04363-6','');`)
   db.close()
   const source='Directory of Open Access Books'
   const filter={source,q:'ISBN-10: 1-80511-920-6',author:'Ferrand',yearFrom:2026,publisher:'Open Book'}
@@ -51,7 +57,22 @@ test('publisher ISBNs support exact search, typeahead, filters and existing book
   assert.equal((await search({source,q:'Authors at Work'})).items[0].isbn,'9781805119197')
   assert.deepEqual((await search({source,q:'9782870193136'})).items.map(w=>w.id),['doab:99927.4'])
   const broad=await search({source,q:'978',suggest:true,sort:'oldest'})
-  assert.deepEqual(broad.items.map(w=>w.id),['doab:35798','doab:99927.4','doab:188206'])
+  assert.deepEqual(broad.items.map(w=>w.id),['doab:27605','doab:35798','doab:32527','doab:99927.4','doab:188206'])
+  const digital={source,q:'ISBN-10: 3-946234-02-X',pdf:true,yearTo:2016}
+  const result=await search(digital)
+  assert.equal(result.sourceTotal,1)
+  const [linguistics]=result.items
+  assert.equal(linguistics.id,'doab:27605')
+  assert.equal(linguistics.isbn,'9783946234029')
+  assert.equal(linguistics.doi,'10.26530/oapen_603356')
+  assert.ok(linguistics.identifiers?.includes('9783946234043'))
+  assert.equal((await search({...digital,q:'978394623402',suggest:true})).items[0]?.isbn,linguistics.isbn)
+  assert.equal((await search({...digital,q:'9783946234043'})).items[0]?.isbn,'9783946234043')
+  assert.equal((await search({...digital,q:'9783030043636',yearTo:2019})).sourceTotal,0)
+  const [ethics]=(await search({source,q:'9783030043636'})).items
+  assert.equal(ethics.id,'doab:32527')
+  assert.ok(ethics.identifiers?.includes('OCLC:1083307414'))
+  assert.equal(ethics.copy,undefined)
   const {items:[imprint]}=await search({source,q:'978-3-030-11373-5',language:'en'})
   assert.equal(imprint.id,'doab:35798')
   assert.equal(imprint.isbn,'9783030113735')

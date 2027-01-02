@@ -4,6 +4,7 @@ python3 scripts/doab-isbns.py DOAB.csv books-access.jsonl
 
 The JSONL must be the input to index-doab.py. Add --write only after
 reviewing changes in the metadata and the verified publisher imprints.
+Use --deliveries to check coverage against verified publication receipts.
 """
 import argparse
 import csv
@@ -29,6 +30,21 @@ IMPRINTS = {
     # Batch 0082
     "39113": ("10.1007/978-3-319-89557-4", "9783319895574"),
     "26928": ("10.1007/978-981-13-0298-5", "9789811302985"),
+    # Batch 0083
+    "26339": ("10.1007/978-3-030-00123-0", "9783030001230"),
+    "37818": ("10.1007/978-3-030-27968-4", "9783030279684"),
+    # Batch 0084
+    "36024": ("10.1007/978-3-030-13363-4", "9783030133634"),
+    "28002": ("10.1007/978-3-030-11735-1", "9783030117351"),
+    # Batch 0085
+    "37444": ("10.1007/978-3-030-32893-1", "9783030328931"),
+    # Batch 0086
+    "39104": ("10.1007/978-981-13-1214-4", "9789811312144"),
+    # Batch 0087
+    "27605": ("10.26530/oapen_603356", "9783946234029"),
+    "36181": ("10.17169/langsci.b19.294", "9783944675657"),
+    # Batch 0089
+    "32527": ("10.1007/978-3-030-04363-6", "9783030043636"),
 }
 
 
@@ -118,10 +134,39 @@ def render(data):
     return "export const isbnData = `" + "\n".join(lines) + "`\n"
 
 
+def check_published(editions, books, installed, supplements):
+    """Report gaps without treating a receipt as a source of new aliases."""
+    missing = []
+    count = 0
+    for key, work in editions.items():
+        handle = key.removeprefix("doab:")
+        if handle not in books:
+            raise ValueError(f"Directory entry missing for {key}")
+        if validate["doi"](work.get("doi", "")) != books[handle][1]:
+            raise ValueError(f"Check directory DOI for {key}")
+        known = {family(code) for code in (*installed[handle], *supplements.get(handle, []))}
+        fields = [work.get("isbn") or "", *work.get("identifiers", [])]
+        codes = set()
+        for position, raw in enumerate(fields):
+            code = isbn(raw)
+            if code:
+                codes.add(code)
+            elif raw and (position == 0 or re.fullmatch(r"[0-9]{9}[0-9Xx]|97[89][0-9]{10}", raw)):
+                raise ValueError(f"Invalid published ISBN for {key}")
+        for code in sorted(codes):
+            count += 1
+            if family(code) not in known:
+                missing.append(f"{key} {code}")
+    if missing:
+        raise ValueError("Review missing directory ISBNs before release\n" + "\n".join(missing))
+    return count
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("csv", type=Path)
     parser.add_argument("books", type=Path)
+    parser.add_argument("--deliveries", type=Path)
     parser.add_argument("--write", action="store_true")
     args = parser.parse_args()
     csv.field_size_limit(5_000_000)
@@ -132,6 +177,11 @@ def main():
     content = render(data).encode("utf-8")
     print(f"{sum(map(len, data.values()))} supplemental ISBNs across "
           f"{len(data)}/{len(books)} books. Skipped {skipped} ambiguous associations.")
+    if args.deliveries:
+        receipts = runpy.run_path(str(SCRIPTS / "edition-languages.py"))
+        editions = receipts["published_books"](args.deliveries)
+        count = check_published(editions, books, installed, data)
+        print(f"Matched {count} ISBNs from {len(editions)} published directory editions.")
     if args.write:
         OUTPUT.write_bytes(content)
     elif not OUTPUT.is_file() or OUTPUT.read_bytes() != content:
