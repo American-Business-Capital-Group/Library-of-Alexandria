@@ -18,7 +18,9 @@ Both preview packages use the hosted service and need internet access. They incl
 
 The release archives in `public/downloads/` are the only ZIP files bundled into the Worker. To rebuild, use a fresh scratch copy without the prebuilt archive for that platform. Verify package integrity before distributing a new release.
 
-Mac preview 1.0.3 adds a save panel for **Download PDF**. **Open PDF** still opens the document for reading. Both desktop previews and the website now handle confirmation inside the library. Choose **Cancel** or press Escape to keep a draft, a saved work or your reading progress.
+Mac preview 1.0.4 opens hosted PDFs separately so your search, reading position and draft stay in place. Choose **Return to reader** or press Escape to close the preview. Both desktop packages can now be saved from the Mac app. To upgrade from an earlier Mac preview, open the [download page](https://libraryofalexandria.si/download) in your browser.
+
+Run `python3 -B scripts/test-desktop.py` to verify the release archives, Mac bundle metadata and architecture slices, and the Windows executable and resources. The bundled Worker tests compare both served ZIPs with the release files.
 
 ## Start on your computer
 

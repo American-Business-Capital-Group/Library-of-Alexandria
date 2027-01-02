@@ -7,6 +7,7 @@ final class LibraryApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
     private let title = "The Library of Alexandria"
     private var window: NSWindow!
     private var browser: WKWebView!
+    private var preview: EditionPreview?
     private let message = NSTextField(labelWithString: "Opening the library…")
     private lazy var retry = NSButton(title: "Try again", target: self, action: #selector(openLibrary))
     private lazy var status = NSStackView(views: [message, retry])
@@ -85,16 +86,20 @@ final class LibraryApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
     }
 
     @objc private func openLibrary() {
+        guard preview == nil else { return }
         browser.isHidden = true
         status.isHidden = false
         retry.isHidden = true
         message.stringValue = "Opening the library…"
         browser.load(URLRequest(url: Destination.library, timeoutInterval: 30))
     }
-    @objc private func home() { browser.load(URLRequest(url: Destination.start)) }
-    @objc private func reload() { if browser.isHidden { openLibrary() } else { browser.reload() } }
-    @objc private func back() { browser.goBack() }
-    @objc private func forward() { browser.goForward() }
+    @objc private func home() { if preview == nil { browser.load(URLRequest(url: Destination.start)) } }
+    @objc private func reload() {
+        guard preview == nil else { return }
+        if browser.isHidden { openLibrary() } else { browser.reload() }
+    }
+    @objc private func back() { if preview == nil { browser.goBack() } }
+    @objc private func forward() { if preview == nil { browser.goForward() } }
     @objc private func larger() { browser.pageZoom = min(2, browser.pageZoom + 0.1) }
     @objc private func smaller() { browser.pageZoom = max(0.6, browser.pageZoom - 0.1) }
     @objc private func resetSize() { browser.pageZoom = 1 }
@@ -109,6 +114,22 @@ final class LibraryApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
         case .navigate: break
         }
         if Destination.isLibrary(url) {
+            if url.path.hasPrefix("/library/files/") {
+                decisionHandler(.cancel)
+                guard preview == nil, action.navigationType == .linkActivated,
+                      action.sourceFrame.isMainFrame, let source = action.sourceFrame.request.url,
+                      Destination.isLibrary(source), let edition = Destination.editionURL(action.request)
+                else { return }
+                let panel = EditionPreview(edition: edition, store: webView.configuration.websiteDataStore,
+                    size: NSSize(width: webView.bounds.width - 32, height: webView.bounds.height - 56))
+                preview = panel
+                panel.present(on: window) { [weak self] in
+                    guard let self else { return }
+                    self.preview = nil
+                    self.window.makeFirstResponder(self.browser)
+                }
+                return
+            }
             if action.targetFrame == nil {
                 decisionHandler(.cancel)
                 if action.navigationType == .linkActivated { webView.load(action.request) }

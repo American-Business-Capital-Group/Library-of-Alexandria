@@ -30,7 +30,7 @@ build_slice() {
   local arch="$1"
   xcrun swiftc -swift-version 5 -sdk "$sdk" -target "$arch-apple-macosx13.0" -Osize -whole-module-optimization \
     -module-cache-path "${SWIFT_MODULE_CACHE_PATH:-$scratch/modules}" -module-name Library -parse-as-library \
-    Library.swift Navigation.swift -o "$scratch/$arch"
+    Library.swift Navigation.swift Preview.swift -o "$scratch/$arch"
   xcrun strip -S -x "$scratch/$arch"
 }
 build_slice arm64 &

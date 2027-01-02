@@ -60,6 +60,51 @@ struct TestNavigation {
         }
         let request = URLRequest(url: file)
         let pdf = response(file)
+        let page = URL(string: origin + path + "#page=42")!
+        precondition(Destination.editionURL(URLRequest(url: page)) == page)
+        precondition(Destination.editionURL(request) == file)
+        precondition(Destination.previewAllowed(pdf, for: page))
+        precondition(Destination.previewAllowed(response(file, status: 206), for: page))
+        precondition(!Destination.previewAllowed(response(file, status: 401), for: page))
+        precondition(!Destination.previewAllowed(response(file, mime: "text/html"), for: page))
+        precondition(!Destination.previewAllowed(response(other), for: page))
+        let different = URL(string: origin + "/library/files/" + String(repeating: "a", count: 64) + ".pdf")!
+        precondition(!Destination.previewAllowed(response(different), for: page))
+        var post = request
+        post.httpMethod = "POST"
+        precondition(Destination.editionURL(post) == nil)
+        for address in [
+            origin + path + "#page=0", origin + path + "#page=-1", origin + path + "#page=1&other",
+            origin + path + "#page=%32", origin + path + "?next=2", origin + path + ".app",
+            origin + path + "#page=1234567890", other.absoluteString, blob.absoluteString,
+            origin + "/library/files%2F" + hash + ".pdf"
+        ] { precondition(Destination.editionURL(URLRequest(url: URL(string: address)!)) == nil) }
+
+        for key in ["Mac", "Windows"] {
+            let name = "The-Library-of-Alexandria-" + key + ".zip"
+            let link = URL(string: origin + "/downloads/" + name)!
+            let zip = URLRequest(url: link)
+            let archive = response(link, mime: "application/zip")
+            precondition(policy(link, source: URL(string: origin + "/download")) == .download)
+            precondition(policy(link, source: other) == .cancel)
+            precondition(policy(link, main: false) == .cancel && policy(link, method: "POST") == .cancel)
+            precondition(Destination.downloadName(for: zip, response: archive, suggested: "../Other.app") == name)
+            precondition(Destination.downloadName(for: request, response: archive, suggested: name) == nil)
+            precondition(Destination.editionURL(zip) == nil)
+            for invalid in [
+                response(link), response(link, mime: "text/html"),
+                response(link, status: 206, mime: "application/zip"),
+                response(link, status: 302, mime: "application/zip"),
+                response(link, mime: "application/zip", extra: ["Content-Length": "0"]),
+                response(link, mime: "application/zip", extra: ["Content-Range": "bytes 0-9/20"]),
+                response(URL(string: "https://example.org/downloads/" + name)!, mime: "application/zip")
+            ] { precondition(Destination.downloadName(for: zip, response: invalid, suggested: name) == nil) }
+            for address in [
+                link.absoluteString + "?token=1", link.absoluteString + "#file", link.absoluteString + ".app",
+                origin + "/downloads%2F" + name, origin + "/downloads/other.zip",
+                "https://example.org/downloads/" + name
+            ] { precondition(policy(URL(string: address)!) == .cancel, address) }
+        }
         let title = "Café Studies (2nd ed).pdf"
         precondition(Destination.downloadName(for: request, response: pdf, suggested: title) == title)
         for invalidName in ["", ".pdf", ".hidden.pdf", "report.pdf.app", "report.app.pdf", "../book.pdf",

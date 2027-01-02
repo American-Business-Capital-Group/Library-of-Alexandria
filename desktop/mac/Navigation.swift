@@ -26,6 +26,28 @@ enum Destination {
     private enum DownloadKind {
         case citations
         case edition(String)
+        case archive(String)
+    }
+
+    // The reader opens the original in a new browsing context. Accept the
+    // optional page fragment there, but never as part of a download request.
+    static func editionURL(_ request: URLRequest) -> URL? {
+        guard request.httpMethod == "GET", let url = request.url, isLibrary(url),
+              let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.percentEncodedQuery == nil,
+              parts.percentEncodedPath.range(of: #"^/library/files/[0-9a-f]{64}\.pdf\z"#, options: .regularExpression) != nil
+        else { return nil }
+        if let fragment = parts.percentEncodedFragment,
+           fragment.range(of: #"^page=[1-9][0-9]{0,8}\z"#, options: .regularExpression) == nil { return nil }
+        return url
+    }
+
+    static func previewAllowed(_ response: URLResponse, for edition: URL) -> Bool {
+        guard let http = response as? HTTPURLResponse, let url = http.url,
+              editionURL(URLRequest(url: url)) != nil, editionURL(URLRequest(url: edition)) != nil,
+              url.path == edition.path, http.mimeType?.lowercased() == "application/pdf",
+              http.expectedContentLength != 0 else { return false }
+        return http.statusCode == 200 || http.statusCode == 206
     }
 
     private static func downloadKind(_ request: URLRequest) -> DownloadKind? {
@@ -38,10 +60,12 @@ enum Destination {
         }
         guard isLibrary(url), let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               parts.percentEncodedQuery == nil, parts.percentEncodedFragment == nil else { return nil }
-        // Match the escaped path so encoded separators and alternate spellings never qualify.
         let path = parts.percentEncodedPath
-        guard path.range(of: #"^/library/files/[0-9a-f]{64}\.pdf\z"#, options: .regularExpression) != nil
-        else { return nil }
+        for platform in ["Mac", "Windows"] {
+            let name = "The-Library-of-Alexandria-" + platform + ".zip"
+            if path == "/downloads/" + name { return .archive(name) }
+        }
+        guard editionURL(request) != nil else { return nil }
         return .edition(String(path.dropFirst("/library/files/".count).prefix(16)))
     }
 
@@ -56,6 +80,10 @@ enum Destination {
             // WebKit synthesizes a response for an object URL. Keep the fixed export name.
             guard mime == "application/x-bibtex" else { return nil }
             return "Library-of-Alexandria-citations.bib"
+        case .archive(let name):
+            // Never use a suggested filename or let a sign-in page become an installer.
+            guard http != nil, mime == "application/zip", response.expectedContentLength > 0 else { return nil }
+            return name
         case .edition(let prefix):
             guard http != nil, mime == "application/pdf" else { return nil }
             let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: " _-,()'’–"))

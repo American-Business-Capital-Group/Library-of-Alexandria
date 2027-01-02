@@ -9,8 +9,8 @@
  <key>CFBundleIdentifier</key><string>si.libraryofalexandria.desktop</string>
  <key>CFBundlePackageType</key><string>APPL</string>
  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
- <key>CFBundleShortVersionString</key><string>1.0.3</string>
- <key>CFBundleVersion</key><string>4</string>
+ <key>CFBundleShortVersionString</key><string>1.0.4</string>
+ <key>CFBundleVersion</key><string>5</string>
  <key>CFBundleIconFile</key><string>Library.icns</string>
  <key>NSPrincipalClass</key><string>NSApplication</string>
  <key>LSMinimumSystemVersion</key><string>13.0</string>

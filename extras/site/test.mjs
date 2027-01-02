@@ -50,6 +50,21 @@ try {
       assert.equal(asset.status, 200, path)
       assert((await asset.arrayBuffer()).byteLength > 0)
     }
+    for (const platform of ['Mac', 'Windows']) {
+      const name = 'The-Library-of-Alexandria-' + platform + '.zip'
+      const bytes = await readFile(new URL('../../public/downloads/' + name, import.meta.url))
+      const url = origin + '/downloads/' + name
+      const response = await mf.dispatchFetch(url)
+      assert.equal(response.status, 200)
+      assert.equal(response.headers.get('Content-Type'), 'application/zip')
+      assert.equal(response.headers.get('Content-Disposition'), 'attachment; filename="' + name + '"')
+      assert.equal(response.headers.get('Content-Length'), String(bytes.length))
+      assert.ok(Buffer.from(await response.arrayBuffer()).equals(bytes), platform)
+      const tail = await mf.dispatchFetch(url, {headers:{Range:'bytes=-22'}})
+      assert.equal(tail.status, 206)
+      assert.ok(Buffer.from(await tail.arrayBuffer()).equals(bytes.subarray(-22)), platform)
+    }
+    console.log('Passed Worker exact desktop packages, ZIP attachment headers and resumed bytes.')
   }
   assert.equal((await mf.dispatchFetch(origin + '/server/desk.ts')).status, 404)
   assert.equal((await post('session')).user, null)
